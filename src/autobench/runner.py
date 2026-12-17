@@ -8,6 +8,7 @@ import os
 import platform
 import random
 import re
+import shutil
 import socket
 import statistics
 import time
@@ -169,7 +170,8 @@ class Session:
         poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         faults: Faults = defaultdict(list)
         samples: list[Sample] = []
-        with Console(command, work / "server", work / "server.log") as console:
+        log = directory / "server.log"
+        with Console(command, work / "server", log) as console:
             try:
                 start(console)
                 root = psutil.Process(console.process.pid)
@@ -182,7 +184,7 @@ class Session:
                     faults[Status.CRASHED].append(f"server exited with {code} on stop")
             except (Exited, Hung) as fault:
                 faults[Status.CRASHED].append(str(fault))
-        ticks = metrics.ticks((work / "server.log").read_text(encoding="utf-8").splitlines())
+        ticks = metrics.ticks(log.read_text(encoding="utf-8").splitlines())
         write_csv(directory / "ticks.csv.gz", Tick._fields, ticks)
         write_csv(directory / "samples.csv.gz", Sample._fields, samples)
         summaries = {}
@@ -206,6 +208,8 @@ class Session:
             **summaries,
         }
         (directory / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        if record["status"] is Status.PASSED:
+            shutil.rmtree(work)
         return record
 
     def run(self) -> Counter[Status]:
