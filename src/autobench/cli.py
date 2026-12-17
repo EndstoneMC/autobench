@@ -1,6 +1,7 @@
 """The `autobench` command."""
 
 import argparse
+import signal
 import traceback
 from dataclasses import asdict
 from pathlib import Path
@@ -18,7 +19,8 @@ HARNESS_ERROR = 2
 
 
 def main() -> None:
-    """Exit 1 when a run failed or crashed and 2 on an error of the harness itself."""
+    """Exit 1 when a run failed or crashed and 2 on an error of the harness itself; stop on SIGTERM as on Ctrl+C."""
+    signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
     try:
         command()
     except Exception:
