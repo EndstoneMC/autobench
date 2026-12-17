@@ -11,7 +11,7 @@ import re
 import socket
 import statistics
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -208,16 +208,18 @@ class Session:
         (directory / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
 
-    def run(self) -> list[Status]:
-        """Every run of a plan in a freshly drawn order into a new session directory; returns their statuses."""
+    def run(self) -> Counter[Status]:
+        """Every run of a plan in a freshly drawn order into a new session directory; returns their statuses' counts."""
         name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{self.experiment.name}-{self.scenario.name}"
         results = RESULTS.absolute() / name
         results.mkdir(parents=True)
         seed = random.getrandbits(ORDER_SEED_BITS)
         header = {"schema": SCHEMA, **self.provenance(), "order_seed": seed}
-        statuses = []
+        statuses: defaultdict[str, Counter[Status]] = defaultdict(Counter)
         for run in plan(self.experiment.arms, self.experiment.repeats, seed):
             record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, header)
             print(f"{run.id}: {record['status']} {json.dumps(record['reasons'])} {json.dumps(record.get('phases'))}")
-            statuses.append(record["status"])
-        return statuses
+            statuses[run.arm.name][record["status"]] += 1
+        for arm, counts in statuses.items():
+            print(f"{arm}: {', '.join(f'{count} {status}' for status, count in counts.items())}")
+        return sum(statuses.values(), Counter())

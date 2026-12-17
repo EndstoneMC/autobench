@@ -1,6 +1,7 @@
 """The `autobench` command."""
 
 import argparse
+import traceback
 from dataclasses import asdict
 from pathlib import Path
 
@@ -13,9 +14,19 @@ from autobench.status import Status
 LOCK_FILE = Path("autobench.lock")
 # Faults of the code under test; an invalid run is reported but says nothing about the code.
 RED = {Status.FAILED, Status.CRASHED}
+HARNESS_ERROR = 2
 
 
 def main() -> None:
+    """Exit 1 when a run failed or crashed and 2 on an error of the harness itself."""
+    try:
+        command()
+    except Exception:
+        traceback.print_exc()
+        raise SystemExit(HARNESS_ERROR) from None
+
+
+def command() -> None:
     parser = argparse.ArgumentParser(prog="autobench")
     commands = parser.add_subparsers(dest="command", required=True)
     resolve = commands.add_parser("resolve", help=f"lock the latest versions an experiment runs in {LOCK_FILE}")
@@ -43,5 +54,5 @@ def main() -> None:
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
     session = Session(experiment, scenario, machine, servers, packages, parameters)
-    if red := [status for status in session.run() if status in RED]:
-        raise SystemExit(f"{len(red)} runs failed or crashed")
+    if red := sum(session.run()[status] for status in RED):
+        raise SystemExit(f"{red} runs failed or crashed")
