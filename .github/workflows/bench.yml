@@ -8,6 +8,9 @@ on:
         required: true
         default: endstone-vs-bds
 
+permissions:
+  contents: read
+
 env:
   EXPERIMENT: ${{ inputs.experiment }}
 
