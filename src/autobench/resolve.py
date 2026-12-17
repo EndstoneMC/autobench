@@ -122,11 +122,13 @@ def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]
     return [*packages, *libraries, Package("python", python_version())]
 
 
+def entry(package: Package) -> dict[str, Any]:
+    """A package as the lock writes it."""
+    return {key.replace("_", "-"): value for key, value in asdict(package).items() if value}
+
+
 def write_lock(packages: list[Package], path: Path) -> None:
-    entries = [
-        {key.replace("_", "-"): value for key, value in asdict(package).items() if value} for package in packages
-    ]
-    path.write_text(LOCK_HEADER + tomli_w.dumps({"lock-version": LOCK_VERSION, "packages": entries}))
+    path.write_text(LOCK_HEADER + tomli_w.dumps({"lock-version": LOCK_VERSION, "packages": list(map(entry, packages))}))
 
 
 def read_lock(path: Path) -> list[Package]:

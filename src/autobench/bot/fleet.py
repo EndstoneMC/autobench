@@ -1,6 +1,7 @@
 """The bot fleet: reads the server's ping, flies every bot in one asyncio loop and checks the run's health."""
 
 import asyncio
+import gzip
 import importlib
 import json
 import time
@@ -16,6 +17,7 @@ from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
 from autobench.model import FlightPath, Limits, Phase
 from autobench.servers import poll
+from autobench.status import Faults, Status
 
 PING_TIMEOUT = 30
 STATS_SECONDS = 5
@@ -23,6 +25,8 @@ LAG_PERCENTILE = 99
 PATH_PERCENTILE = 99
 # Further than a chunk off its path, the server streams a bot a different view than the path's.
 PATH_BOUND_BLOCKS = CHUNK_BLOCKS
+# The bot lost by sending a packet the server rejected.
+BOT_FAULT = "violation"
 
 
 def emitter(out: TextIO) -> Emit:
@@ -70,8 +74,8 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     emit("health", bots=len(live), **health.take())
 
 
-async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> None:
-    """Start a bot every 1/`join_rate` seconds, or all at once; once each flies or is lost, fly them `seconds` more."""
+async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> float:
+    """Start bots every 1/`join_rate` s or at once; once each flies or is lost, fly `seconds` from the time returned."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
     health = Health(setup.lags)
     async with asyncio.TaskGroup() as tasks:
@@ -83,6 +87,7 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, 
                     await asyncio.sleep(1 / join_rate)
             for bot in bots:
                 await bot.settled.wait()
+            hold = time.time()
             setup.emit("hold", seconds=seconds)
             end = asyncio.get_running_loop().time() + seconds
             for bot in bots:
@@ -90,13 +95,14 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, 
                     bot.deadline.reschedule(end)
         stats.cancel()
     await report(setup.emit, bots, health)
+    return hold
 
 
-def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phase, events: Path) -> None:
-    """Fly the parameters' players against `target` as `join` says, for their duration; events to `events`."""
+def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phase, events: Path) -> float:
+    """Fly the parameters' players against `target` as `join` says, for their duration from the time returned."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
-    with events.open("w", encoding="utf-8", buffering=1) as out:
+    with gzip.open(events, "wt", encoding="utf-8") as out:
         setup = Setup(
             target,
             codec,
@@ -107,19 +113,22 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phas
             emitter(out),
             [],
         )
-        asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"], join.rate))
+        return asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"], join.rate))
 
 
-def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
-    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and what breaks it."""
-    lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
+def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], Faults]:
+    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and its faults."""
+    with gzip.open(events, "rt", encoding="utf-8") as f:
+        lines = [json.loads(line) for line in f]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
     stats = [line for line in lines if line["event"] == "stats"]
+    losses = [line for line in lines if line["event"] == "lost"]
     path = [distance for line in stats for distance in line["path"]]
     corrections = Counter(line["kind"] for line in lines if line["event"] == "correction")
     result = {
         "flying": sum(line["event"] == "flight" for line in lines),
-        "lost": Counter(f"{line['cause']}@{line['stage']}" for line in lines if line["event"] == "lost"),
+        "lost": Counter(f"{line['cause']}@{line['stage']}" for line in losses if line["cause"] != BOT_FAULT),
+        "rejected": sum(line["cause"] == BOT_FAULT for line in losses),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "corrections_per_bot": corrections["prediction"] / players,
         "resets": corrections["reset"],
@@ -129,21 +138,24 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         "share_max": max((line["share"] for line in health), default=0.0),
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
-    broken = []
+    failed = []
     if result["flying"] < players:
-        broken.append(f"{players - result['flying']} of {players} bots never flew")
+        failed.append(f"{players - result['flying']} of {players} bots never flew")
     if result["lost"]:
-        broken.append(f"bots lost: {dict(result['lost'])}")
+        failed.append(f"bots lost: {dict(result['lost'])}")
     if result["ready"] < players:
-        broken.append(f"{players - result['ready']} of {players} views never ready")
+        failed.append(f"{players - result['ready']} of {players} views never ready")
     if result["tracked"] < result["flying"]:
-        broken.append(f"{result['flying'] - result['tracked']} flying bots never had their view moved by the server")
+        failed.append(f"{result['flying'] - result['tracked']} flying bots never had their view moved by the server")
     if result["path_max"] > PATH_BOUND_BLOCKS:
-        broken.append(f"server {result['path_max']:.1f} blocks off a bot's path, over {PATH_BOUND_BLOCKS}")
+        failed.append(f"server {result['path_max']:.1f} blocks off a bot's path, over {PATH_BOUND_BLOCKS}")
     if result["resets"]:
-        broken.append(f"{result['resets']} resets: the server moved bots off their paths")
+        failed.append(f"{result['resets']} resets: the server moved bots off their paths")
+    invalid = []
+    if result["rejected"]:
+        invalid.append(f"{result['rejected']} bots sent a packet the server rejected")
     if result["share_max"] > limits.bot_cpu_share:
-        broken.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
+        invalid.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
     if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:
-        broken.append(f"loop lag p99 {result['lag_p99_ms_max']:.0f} ms over {limits.loop_lag_p99_ms}")
-    return result, broken
+        invalid.append(f"loop lag p99 {result['lag_p99_ms_max']:.0f} ms over {limits.loop_lag_p99_ms}")
+    return result, {Status.FAILED: failed, Status.INVALID: invalid}

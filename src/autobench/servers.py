@@ -159,6 +159,10 @@ def install(
     return command
 
 
+class Exited(Exception):
+    """The server exited before the console showed what was awaited."""
+
+
 class Console:
     """A running server: its console lines, copied to `log`, and its input; killed on exit if running."""
 
@@ -202,7 +206,7 @@ class Console:
             except queue.Empty:
                 raise TimeoutError(what) from None
             if line is None:
-                raise RuntimeError(f"server exited with {self.process.wait()} before {what}")
+                raise Exited(f"server exited with {self.process.wait()} before {what}")
             if match(line):
                 return line
 

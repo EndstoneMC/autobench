@@ -124,6 +124,7 @@ class Experiment:
 class Limits:
     bot_cpu_share: float
     loop_lag_p99_ms: float
+    steal_share: float
 
 
 @dataclass(frozen=True)
