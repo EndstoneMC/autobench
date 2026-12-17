@@ -131,9 +131,12 @@ PARAMETERS = {parameter.name for parameter in fields(Parameters)}
 
 @dataclass(frozen=True)
 class Arm:
+    """A server to compare; `source` replaces the server file's own."""
+
     name: str
     server: str
     pinned_by: str | None = None
+    source: str | None = None
 
 
 @dataclass(frozen=True)

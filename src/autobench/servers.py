@@ -19,7 +19,7 @@ from typing import Any, Self
 import tomli_w
 
 from autobench.model import Arm, Files, Server, merge
-from autobench.resolve import ENDSTONE_MINECRAFT_VERSION, Package, hosted_bds, run
+from autobench.resolve import ENDSTONE_MINECRAFT_VERSION, Package, hosted_bds, requirement, run
 
 BDS_EXECUTABLE = "bedrock_server"
 # The BDS download host refuses urllib's own User-Agent.
@@ -136,8 +136,7 @@ def install_endstone(arm: Arm, lock: Sequence[Package], cache: Path, directory: 
     venv = directory / "venv"
     scripts = venv / "bin"
     subprocess.run(["uv", "venv", "--python", sys.executable, venv], check=True)
-    version = locked(lock, arm.name).version
-    subprocess.run(["uv", "pip", "install", "--python", venv, f"endstone=={version}"], check=True)
+    subprocess.run(["uv", "pip", "install", "--python", venv, requirement(locked(lock, arm.name))], check=True)
     # The CLI installs BDS itself unless version.txt names the build this Endstone hosts.
     hosted = run(str(scripts / "python"), "-I", "-c", ENDSTONE_MINECRAFT_VERSION)
     (server / "version.txt").write_text(hosted, encoding="utf-8")

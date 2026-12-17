@@ -1,0 +1,16 @@
+question = "What does an Endstone build cost compared with a baseline build?"
+scenarios = ["movement", "join", "join-pregen", "mobs"]
+repeats = 3
+baseline = "base"
+
+[parameters]
+players = [20]
+layout = ["cluster"]
+view-distance = [6]
+mobs-per-player = [10]
+duration = [60]
+seed = [19990528]
+
+[arms]
+base = { server = "endstone", source = "wheel:wheels/base" }
+head = { server = "endstone", source = "wheel:wheels/head" }

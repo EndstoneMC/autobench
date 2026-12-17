@@ -14,6 +14,8 @@ from platform import python_version
 from typing import Any
 
 import tomli_w
+from packaging.tags import sys_tags
+from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
 from autobench.model import Arm, Experiment, Server, snake
@@ -64,9 +66,21 @@ def pypi(name: str, project: str) -> Package:
     return Package(name, version, url=f"https://pypi.org/project/{project}/{version}/")
 
 
+def wheel(name: str, directory: str) -> Package:
+    """The wheel in `directory` that this Python installs."""
+    supported = set(sys_tags())
+    [path] = [path for path in Path(directory).glob("*.whl") if parse_wheel_filename(path.name)[3] & supported]
+    return Package(name, str(parse_wheel_filename(path.name)[1]), path.as_posix(), hashes={"sha256": sha256(path)})
+
+
+def requirement(package: Package) -> str:
+    """What installs a locked Endstone: its wheel file, else its release on PyPI."""
+    return package.url if package.url.endswith(".whl") else f"endstone=={package.version}"
+
+
 def endstone_bds(name: str, endstone: str) -> Package:
-    """The BDS build that `endstone -y` installs for an Endstone version."""
-    target = Version(run("uvx", "--from", f"endstone=={endstone}", "python", "-I", "-c", ENDSTONE_MINECRAFT_VERSION))
+    """The BDS build that `endstone -y` installs for an Endstone requirement."""
+    target = Version(run("uvx", "--from", endstone, "python", "-I", "-c", ENDSTONE_MINECRAFT_VERSION))
     channel = "preview" if target.is_prerelease else "release"
     version = f"1.{target}" if target.major > 1 else str(target)
     binary = fetch_json(f"{BEDROCK_SERVER_DATA}/{channel}/{version}/metadata.json")["binary"]["linux"]
@@ -90,14 +104,16 @@ def resolve(name: str, spec: str) -> list[Package]:
             return [mojang(name)]
         case "pypi":
             return [pypi(name, argument)]
+        case "wheel":
+            return [wheel(name, argument)]
     raise ValueError(f"unknown source in {spec!r}")
 
 
 def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
     """The latest release of an arm's server, with the BDS build it hosts."""
-    packages = resolve(arm.name, servers[arm.server].source)
+    packages = resolve(arm.name, arm.source or servers[arm.server].source)
     if arm.server in HOSTED_BDS:
-        packages.append(HOSTED_BDS[arm.server](hosted_bds(arm.name), packages[0].version))
+        packages.append(HOSTED_BDS[arm.server](hosted_bds(arm.name), requirement(packages[0])))
     return packages
 
 

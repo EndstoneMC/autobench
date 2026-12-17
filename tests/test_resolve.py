@@ -3,10 +3,11 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.tags import sys_tags
 
 from autobench import resolve
 from autobench.model import Experiment, Server, load_all
-from autobench.resolve import LOCK_HEADER, Package, build_of, read_lock, write_lock
+from autobench.resolve import LOCK_HEADER, Package, build_of, read_lock, sha256, write_lock
 
 LINUX = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.71.1.zip"
 
@@ -34,7 +35,7 @@ def test_lock_reads_back_what_it_wrote(tmp_path: Path) -> None:
 
 
 def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolve, "resolve", lambda name, spec: [Package(name, "1")])
+    monkeypatch.setattr(resolve, "resolve", lambda name, spec: [Package(name, "1", "u")])
     monkeypatch.setitem(resolve.HOSTED_BDS, "endstone", lambda name, version: Package(name, "2"))
     root = Path(__file__).parent.parent
     experiment = Experiment.load(root / "experiments" / "endstone-vs-bds.toml")
@@ -42,3 +43,13 @@ def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pyte
     alone = dataclasses.replace(experiment, arms=tuple(arm for arm in experiment.arms if arm.name == "endstone"))
     assert [p.name for p in resolve.lock(alone, servers)] == ["endstone", "endstone-bds", "bds"]
     assert [p.name for p in resolve.lock(experiment, servers)].count("bds") == 1
+
+
+def test_a_wheel_source_locks_the_wheel_this_python_installs(tmp_path: Path) -> None:
+    tags = next(iter(sys_tags()))
+    installs = tmp_path / f"endstone-0.12.0.dev3-{tags.interpreter}-{tags.abi}-{tags.platform}.whl"
+    installs.write_bytes(b"wheel")
+    (tmp_path / "endstone-0.12.0.dev3-cp27-cp27m-win32.whl").write_bytes(b"other")
+    [package] = resolve.resolve("head", f"wheel:{tmp_path}")
+    assert package == Package("head", "0.12.0.dev3", installs.as_posix(), hashes={"sha256": sha256(installs)})
+    assert resolve.requirement(package) == installs.as_posix()
