@@ -1,15 +1,17 @@
 """The `autobench` command."""
 
 import argparse
+import json
 import signal
 import traceback
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
+from autobench.compare import markdown, report
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.runner import WORK, Session
+from autobench.runner import RESULTS, WORK, Session
 from autobench.servers import download_name
 from autobench.status import Status
 from autobench.world import build, pregen_world
@@ -39,10 +41,22 @@ def command() -> None:
     run = commands.add_parser("run", help="run a session of an experiment's arms in each of its scenarios")
     run.add_argument("experiment")
     run.add_argument("--machine", required=True)
+    compare = commands.add_parser("compare", help="compare a run's sessions with their experiment's gates")
+    compare.add_argument("sessions", nargs="+", type=Path)
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
     world = commands.add_parser("world", help="the cache key of an experiment's pregenerated world, if it has one")
     world.add_argument("experiment")
     args = parser.parse_args()
+    if args.command == "compare":
+        result = report(args.sessions)
+        text = markdown(result)
+        path = RESULTS / result["experiment"]["name"]
+        path.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        path.with_suffix(".md").write_text(text, encoding="utf-8")
+        print(text)
+        if not result["passed"]:
+            raise SystemExit("a gate failed")
+        return
     if args.command == "downloads":
         print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.url and p.url.endswith(".zip")})))
         return

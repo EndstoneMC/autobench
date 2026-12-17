@@ -123,19 +123,35 @@ class Arm:
 
 
 @dataclass(frozen=True)
+class Gate:
+    """Passes when the interval of `arm`'s ratio to the baseline in a scenario's metric lies within its bounds."""
+
+    scenario: str
+    metric: str
+    arm: str
+    at_least: float | None = None
+    at_most: float | None = None
+
+
+@dataclass(frozen=True)
 class Experiment:
+    """The arms run in each scenario, `repeats` blocks each, compared with `baseline` and judged by `gates`."""
+
     name: str
     question: str
     scenarios: tuple[str, ...]
     arms: tuple[Arm, ...]
+    baseline: str
     parameters: Parameters
     repeats: int
+    gates: tuple[Gate, ...] = ()
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["scenarios"] = tuple(fields["scenarios"])
         fields["arms"] = tuple(Arm(name=name, **snake(arm)) for name, arm in fields["arms"].items())
+        fields["gates"] = tuple(Gate(**snake(gate)) for gate in fields.get("gates", ()))
         levels = {name: tuple(values) for name, values in snake(fields["parameters"]).items()}
         fields["parameters"] = Parameters(**levels | {"layout": tuple(map(Layout, levels["layout"]))})
         return cls(name=path.stem, **fields)

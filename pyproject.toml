@@ -15,6 +15,7 @@ dependencies = [
     "nethernet-python",
     "packaging>=25",
     "psutil>=7",
+    "scipy>=1.18.1",
     "tomli-w>=1.2",
 ]
 

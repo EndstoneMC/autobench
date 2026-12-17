@@ -1,6 +1,7 @@
 question = "What does Endstone cost per tick compared with the BDS build it runs on?"
 scenarios = ["idle", "movement", "join", "join-pregen", "mobs"]
 repeats = 3
+baseline = "bds"
 
 [parameters]
 players = [10, 20]
