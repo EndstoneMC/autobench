@@ -58,5 +58,6 @@ async function pregen({ radius }) {
 }
 
 system.afterEvents.scriptEventReceive.subscribe(({ id, message }) => {
-  if (id === PREGEN) pregen(JSON.parse(message));
+  if (id !== PREGEN) return;
+  pregen(JSON.parse(message)).catch((error) => console.log(`autobench pregen failed: ${error}`));
 });

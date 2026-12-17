@@ -18,9 +18,10 @@ from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, i
 WORLDS = Path("worlds")
 VANILLA = "bds"
 PREGEN_EVENT = "autobench:pregen"
-PREGEN_LINE = "autobench pregen done"
-# Generating a few hundred chunks takes seconds.
-PREGEN_TIMEOUT = 1800
+PREGEN_LINE = "autobench pregen "
+PREGEN_DONE = "autobench pregen done"
+# A ticking area loads tens of chunks a second.
+PREGEN_CHUNK_SECONDS = 1
 
 
 @dataclass(frozen=True)
@@ -68,14 +69,18 @@ def plan(
 def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, Any], work: Path) -> None:
     """Build the world on vanilla BDS by the pack's pregen event and record it under the world's key."""
     began = time.time()
+    partial = world.directory.with_suffix(".partial")
+    for stale in (work, partial):
+        shutil.rmtree(stale, ignore_errors=True)
     command = install(Arm(world.build.name, VANILLA), servers[VANILLA], parameters, [world.build], CACHE, work)
     with Console(command, work / "server", work / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
         console.send(f"scriptevent {PREGEN_EVENT} {json.dumps({'radius': world.radius})}")
-        console.wait_for(PREGEN_LINE, PREGEN_TIMEOUT)
+        timeout = PREGEN_CHUNK_SECONDS * (2 * world.radius + 1) ** 2
+        if PREGEN_DONE not in (line := console.wait("the pregen", lambda line: PREGEN_LINE in line, timeout)):
+            raise RuntimeError(line)
         if code := console.stop():
             raise RuntimeError(f"the pregen server exited with {code}")
-    partial = world.directory.with_suffix(".partial")
     shutil.copytree(level(work / "server"), partial / "world")
     record = {
         "sha256": tree_digest(partial / "world"),
