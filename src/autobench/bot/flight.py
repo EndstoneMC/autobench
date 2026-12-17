@@ -59,3 +59,9 @@ class Body:
 def yaw(dx: float, dz: float) -> float:
     """The Minecraft yaw in degrees of a step: 0 faces +z, 90 faces -x."""
     return math.degrees(math.atan2(-dx, dz))
+
+
+def look(pitch: float, yaw: float) -> tuple[float, float, float]:
+    """The unit vector a player at `pitch` and `yaw`, in degrees, looks along."""
+    p, y = math.radians(pitch), math.radians(yaw)
+    return -math.sin(y) * math.cos(p), -math.sin(p), math.cos(y) * math.cos(p)

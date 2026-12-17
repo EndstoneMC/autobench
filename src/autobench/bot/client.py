@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, TextIO
 import bedrock_protocol as bp
 import nethernet
 
-from autobench.bot.flight import FLY_ACCELERATION, Body, Flight, yaw
+from autobench.bot.flight import FLY_ACCELERATION, Body, Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
 from autobench.bot.view import View
@@ -221,6 +221,7 @@ class Bot:
         if accel := math.hypot(ax, az):
             self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
         move = bp.Vec2(x=0.0, y=accel / FLY_ACCELERATION)
+        x, y, z = look(self.rot.x, self.rot.y)
         self.last_input = self.send(
             self.packets["PlayerAuthInputPacket"](
                 pos=bp.Vec3(x=self.body.x, y=self.y, z=self.body.z),
@@ -234,6 +235,8 @@ class Bot:
                 input_mode=bp.InputMode.GAME_PAD,
                 play_mode=bp.ClientPlayMode.NORMAL,
                 new_interaction_model=bp.NewInteractionModel.CLASSIC,
+                interact_rotation=self.rot,
+                camera_orientation=bp.Vec3(x=x, y=y, z=z),
                 client_tick=self.tick,
             )
         )

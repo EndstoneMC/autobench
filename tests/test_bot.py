@@ -3,7 +3,7 @@ import math
 import pytest
 from bedrock_protocol import PacketCompressionAlgorithm
 
-from autobench.bot.flight import Body, Flight, yaw
+from autobench.bot.flight import Body, Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
 from autobench.model import FlightPath
@@ -29,9 +29,11 @@ def test_body_steers_onto_the_loop_from_rest_and_stays_on_it() -> None:
     assert math.dist((body.x, body.z), flight.offset(399 * 0.05)) == pytest.approx(0, abs=1e-9)
 
 
-def test_yaw_faces_the_step() -> None:
+def test_yaw_faces_the_step_and_look_points_along_it() -> None:
     assert yaw(0, 1) == 0
     assert yaw(-1, 0) == 90
+    assert look(0, 90) == pytest.approx((-1, 0, 0))
+    assert look(-90, 0) == pytest.approx((0, 1, 0))
 
 
 def test_framer_round_trips_compressed_and_plain_batches() -> None:
