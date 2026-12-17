@@ -20,12 +20,10 @@ on:
         description: The Endstone release on PyPI to compare with.
         required: true
 
-# An A/B only flags: none of its jobs fails the caller.
 jobs:
   resolve:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     env:
       UV_LOCKED: 1
     steps:
@@ -65,14 +63,12 @@ jobs:
     uses: ./.github/workflows/cell.yml
     with:
       experiment: endstone-ab
-      flag-only: true
 
   compare:
     needs: [resolve, cell]
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     env:
       UV_LOCKED: 1
     steps:

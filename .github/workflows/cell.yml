@@ -10,17 +10,12 @@ on:
         description: The cell's one scenario; every scenario of the experiment when empty.
         type: string
         default: ""
-      flag-only:
-        description: Keep the caller green whatever the cell shows.
-        type: boolean
-        default: false
 
 # Each attempt takes a fresh runner and ends within seconds unless it has the machine file's CPU model.
 jobs:
   attempt-1:
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: &outputs
       rejected: ${{ steps.cpu.outcome == 'failure' }}
     env: &env
@@ -50,7 +45,6 @@ jobs:
     if: needs.attempt-1.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -60,7 +54,6 @@ jobs:
     if: needs.attempt-2.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -70,7 +63,6 @@ jobs:
     if: needs.attempt-3.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -80,7 +72,6 @@ jobs:
     if: needs.attempt-4.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -90,7 +81,6 @@ jobs:
     if: needs.attempt-5.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -100,7 +90,6 @@ jobs:
     if: needs.attempt-6.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -110,7 +99,6 @@ jobs:
     if: needs.attempt-7.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -120,7 +108,6 @@ jobs:
     if: needs.attempt-8.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -130,7 +117,6 @@ jobs:
     if: needs.attempt-9.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -140,7 +126,6 @@ jobs:
     if: needs.attempt-10.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
@@ -150,7 +135,6 @@ jobs:
     if: needs.attempt-11.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    continue-on-error: ${{ inputs.flag-only }}
     outputs: *outputs
     env: *env
     steps: *steps
