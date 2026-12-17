@@ -8,11 +8,10 @@ import statistics
 import time
 import urllib.request
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from autobench.bot.client import TICK_SECONDS, Bot, Emit, Setup, emitter
+from autobench.bot.client import Bot, Emit, Setup, emitter, every
 from autobench.bot.flight import Flight
 from autobench.model import FlightPath, Limits
 
@@ -35,22 +34,16 @@ def ping(target: str) -> dict[str, Any]:
 class Health:
     """The bot process's share of a core and its event-loop lag per interval."""
 
-    def __init__(self) -> None:
+    def __init__(self, lags: list[float]) -> None:
         self.since = time.time()
         self.cpu = time.process_time()
-        self.lags: list[float] = []
-
-    async def watch(self) -> None:
-        loop = asyncio.get_running_loop()
-        while True:
-            due = loop.time() + TICK_SECONDS
-            await asyncio.sleep(TICK_SECONDS)
-            self.lags.append(loop.time() - due)
+        self.lags = lags
 
     def take(self) -> dict[str, float]:
         since, self.since = self.since, time.time()
         cpu, self.cpu = self.cpu, time.process_time()
-        lags, self.lags = self.lags, []
+        lags = self.lags.copy()
+        self.lags.clear()
         p99 = statistics.quantiles(lags, n=100, method="inclusive")[LAG_PERCENTILE - 1] if len(lags) > 1 else 0.0
         return {
             "since": since,
@@ -60,35 +53,24 @@ class Health:
         }
 
 
-def report(emit: Emit, bots: list[Bot], health: Health) -> None:
+async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     live = [bot for bot in bots if bot.live and bot.view is not None]
     for bot in live:
         emit("stats", **bot.stats())
     emit("health", bots=sum(bot.placed_tick is not None for bot in live), **health.take())
 
 
-async def every(seconds: float, action: Callable[..., None], *args: Any) -> None:
-    loop = asyncio.get_running_loop()
-    due = loop.time()
-    while True:
-        due += seconds
-        await asyncio.sleep(due - loop.time())
-        action(*args)
-
-
 async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) -> None:
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
-    health = Health()
+    health = Health(setup.lags)
     end = asyncio.get_running_loop().time() + seconds
     async with asyncio.TaskGroup() as tasks:
-        watch = tasks.create_task(health.watch())
-        stats = tasks.create_task(every(STATS_SECONDS, report, setup.emit, bots, health))
+        stats = tasks.create_task(every(STATS_SECONDS, lambda: report(setup.emit, bots, health), setup.lags))
         async with asyncio.TaskGroup() as flights:
             for bot in bots:
                 flights.create_task(bot.run(end))
-        watch.cancel()
         stats.cancel()
-    report(setup.emit, bots, health)
+    await report(setup.emit, bots, health)
 
 
 def fly(
@@ -105,7 +87,7 @@ def fly(
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
-        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, emitter(out))
+        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, emitter(out), [])
         asyncio.run(fly_all(setup, players, path, seconds))
 
 

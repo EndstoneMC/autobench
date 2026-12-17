@@ -6,7 +6,7 @@ import math
 import time
 import uuid
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
@@ -59,6 +59,17 @@ class Stage(StrEnum):
 type Emit = Callable[..., None]
 
 
+async def every(seconds: float, action: Callable[[], Awaitable[None]], lags: list[float]) -> None:
+    """Run `action` every `seconds`; record how late the loop wakes for each run in `lags`."""
+    loop = asyncio.get_running_loop()
+    due = loop.time()
+    while True:
+        due += seconds
+        await asyncio.sleep(due - loop.time())
+        lags.append(loop.time() - due)
+        await action()
+
+
 def emitter(out: TextIO) -> Emit:
     """Write each event to `out` as one JSON line, stamped with the wall clock."""
 
@@ -79,6 +90,7 @@ class Setup:
     view_distance: int
     join_timeout: float
     emit: Emit
+    lags: list[float]
 
 
 class Bot:
@@ -181,13 +193,9 @@ class Bot:
                     handle(self.setup.codec.decode(packet, body))
             await self.flush()
 
-    async def fly(self) -> None:
-        deadline = asyncio.get_running_loop().time()
-        while True:
-            self.send_input()
-            await self.flush()
-            deadline += TICK_SECONDS
-            await asyncio.sleep(deadline - asyncio.get_running_loop().time())
+    async def tick_once(self) -> None:
+        self.send_input()
+        await self.flush()
 
     def send(self, packet: Any) -> None:
         self.outbox.append((type(packet).ID, self.setup.codec.encode(packet)))
@@ -270,7 +278,7 @@ class Bot:
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
             self.request_flight()
-            self.tasks.create_task(self.fly())
+            self.tasks.create_task(every(TICK_SECONDS, self.tick_once, self.setup.lags))
         else:
             raise Refused(repr(packet.status))
 
