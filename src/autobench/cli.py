@@ -4,7 +4,7 @@ import argparse
 import json
 import socket
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,7 +14,7 @@ import psutil
 
 from autobench import metrics
 from autobench.bot import fleet
-from autobench.model import Experiment, FlightPath, Machine, Scenario, Server, load_all
+from autobench.model import Arm, Experiment, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.sampler import UNIT, Sample, Thread, named, sample, threads
 from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
@@ -46,39 +46,64 @@ def summary(server: Server, start: Sample, end: Sample, log: Path) -> str:
     return ", ".join(lines)
 
 
-def hold(
-    server: Server, command: Sequence[str], directory: Path, seconds: int
-) -> tuple[Sample, Sample, dict[Thread, float]]:
-    """Run the server idle for `seconds`, then stop it; returns its CPU at both ends and CPU seconds per thread."""
-    with Console(command, directory / "server", directory / "server.log") as console:
-        console.wait_for(READY_LINE, READY_TIMEOUT)
-        console.wait("the first tick", lambda line: bool(metrics.ticks([line])), PROBE_TIMEOUT)
-        root = psutil.Process(console.process.pid)
-        before = threads(root)
-        thread = named(root, server.tick_thread)
-        start = sample(root, thread)
-        time.sleep(seconds)
-        end = sample(root, thread)
-        after = threads(root)
-        console.wait(
-            f"tick at {end.ms} ms", lambda line: any(tick.ms >= end.ms for tick in metrics.ticks([line])), PROBE_TIMEOUT
-        )
-        if code := console.stop():
-            raise SystemExit(f"{server.name} exited with {code}")
+def start(console: Console) -> int:
+    """Wait for the server's ready line, then its first probed tick; returns the milliseconds between them."""
+    console.wait_for(READY_LINE, READY_TIMEOUT)
+    ready = time.time_ns() // 1_000_000
+    line = console.wait("the first tick", lambda line: bool(metrics.ticks([line])), PROBE_TIMEOUT)
+    return metrics.ticks([line])[0].ms - ready
+
+
+def run_arms[T](
+    experiment: Experiment,
+    servers: Mapping[str, Server],
+    parameters: Mapping[str, Any],
+    run: Callable[[Server, Path, Console], T],
+) -> list[tuple[Arm, Path, T]]:
+    """Install each arm's server, start it, `run` it and stop it, in turn; returns each arm's directory and result."""
+    packages = read_lock(LOCK_FILE)
+    session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    results = []
+    for arm in experiment.arms:
+        server = servers[arm.server]
+        directory = session / arm.name
+        command = install(arm, server, parameters, packages, CACHE, directory)
+        wait_until_free(SERVER_PORT)
+        with Console(command, directory / "server", directory / "server.log") as console:
+            print(f"{arm.name}: first tick {start(console)} ms after the ready line")
+            results.append((arm, directory, run(server, directory, console)))
+            if code := console.stop():
+                raise SystemExit(f"{server.name} exited with {code}")
+    return results
+
+
+def first_levels(experiment: Experiment) -> dict[str, Any]:
+    return {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
+
+
+def hold(server: Server, console: Console, seconds: int) -> tuple[Sample, Sample, dict[Thread, float]]:
+    """Hold the server idle for `seconds`; returns its CPU at both ends and CPU seconds per thread."""
+    root = psutil.Process(console.process.pid)
+    before = threads(root)
+    thread = named(root, server.tick_thread)
+    start = sample(root, thread)
+    time.sleep(seconds)
+    end = sample(root, thread)
+    after = threads(root)
+    console.wait(
+        f"tick at {end.ms} ms", lambda line: any(tick.ms >= end.ms for tick in metrics.ticks([line])), PROBE_TIMEOUT
+    )
     return start, end, {thread: after[thread] - before.get(thread, 0) for thread in after}
 
 
 def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
     """Hold each arm's server idle for the experiment's first duration and print its tick timing and cost."""
-    parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
-    packages = read_lock(LOCK_FILE)
-    session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    for arm in experiment.arms:
-        server = servers[arm.server]
-        directory = session / arm.name
-        command = install(arm, server, parameters, packages, CACHE, directory)
-        start, end, spent = hold(server, command, directory, int(parameters["duration"]))
-        print(f"{arm.name}: {summary(server, start, end, directory / 'server.log')}")
+    parameters = first_levels(experiment)
+    seconds = int(parameters["duration"])
+    for arm, directory, (start, end, spent) in run_arms(
+        experiment, servers, parameters, lambda server, _, console: hold(server, console, seconds)
+    ):
+        print(f"{arm.name}: {summary(servers[arm.server], start, end, directory / 'server.log')}")
         busiest = sorted(spent, key=spent.__getitem__, reverse=True)[:THREADS_SHOWN]
         print(f"{arm.name} threads: " + ", ".join(f"{t.name} {spent[t] * 1000:.0f} ms" for t in busiest))
 
@@ -101,19 +126,14 @@ def bindable(kind: socket.SocketKind, port: int) -> bool:
     return True
 
 
-def fly(
-    server: Server,
-    command: Sequence[str],
-    directory: Path,
-    parameters: Mapping[str, Any],
-    path: FlightPath,
-    machine: Machine,
-) -> list[Path]:
-    """Fly every player along `path` for the duration, placing each at the path's height, then stop the server."""
-    wait_until_free(SERVER_PORT)
-    with Console(command, directory / "server", directory / "server.log") as console:
-        console.wait_for(READY_LINE, READY_TIMEOUT)
-        events = fleet.fly(
+def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, servers: Mapping[str, Server]) -> None:
+    """Fly the scenario's path with the most players and the first other levels on each arm; print the summaries."""
+    parameters = first_levels(experiment) | {"players": max(experiment.parameters.players)}
+    [path] = [phase.path for phase in scenario.phases if phase.path]
+
+    def fly(server: Server, directory: Path, console: Console) -> list[Path]:
+        """Fly every player along `path` for the duration, placing each at the path's height."""
+        return fleet.fly(
             f"{fleet.outbound_address()}:{SERVER_PORT}",
             parameters["players"],
             machine,
@@ -125,23 +145,8 @@ def fly(
             directory,
             lambda bot: console.send(f"execute as b{bot} at @s run tp @s ~ {path.y} ~"),
         )
-        if code := console.stop():
-            raise SystemExit(f"{server.name} exited with {code}")
-    return events
 
-
-def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, servers: Mapping[str, Server]) -> None:
-    """Fly the scenario's path with the most players and the first other levels on each arm; print the summaries."""
-    parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
-    parameters["players"] = max(experiment.parameters.players)
-    [path] = [phase.path for phase in scenario.phases if phase.path]
-    packages = read_lock(LOCK_FILE)
-    session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    for arm in experiment.arms:
-        server = servers[arm.server]
-        directory = session / arm.name
-        command = install(arm, server, parameters, packages, CACHE, directory)
-        events = fly(server, command, directory, parameters, path, machine)
+    for arm, _, events in run_arms(experiment, servers, parameters, fly):
         print(f"{arm.name}: {json.dumps(fleet.summary(events))}")
 
 
