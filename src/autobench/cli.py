@@ -125,7 +125,7 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
 
     def fly(server: Server, directory: Path, console: Console) -> Path:
         events = directory / "bots.jsonl"
-        fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join.timeout, events)
+        fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join, events)
         return events
 
     failures = []

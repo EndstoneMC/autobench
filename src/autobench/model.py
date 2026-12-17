@@ -50,6 +50,7 @@ class Phase:
     name: str
     until: Until
     timeout: float | None = None
+    rate: float | None = None
     measure: bool = False
     path: FlightPath | None = None
 

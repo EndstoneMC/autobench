@@ -13,7 +13,7 @@ from typing import Any
 
 from autobench.bot.client import Bot, Emit, Setup, emitter, every
 from autobench.bot.flight import Flight
-from autobench.model import FlightPath, Limits
+from autobench.model import FlightPath, Limits, Phase
 from autobench.servers import poll
 
 PING_TIMEOUT = 30
@@ -58,7 +58,8 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     emit("health", bots=len(live), flying=flying, **health.take())
 
 
-async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) -> None:
+async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> None:
+    """Start a bot every 1/`join_rate` seconds, or all at once without a rate, and fly them until `seconds` in."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
     health = Health(setup.lags)
     end = asyncio.get_running_loop().time() + seconds
@@ -67,12 +68,14 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) 
         async with asyncio.TaskGroup() as flights:
             for bot in bots:
                 flights.create_task(bot.run(end))
+                if join_rate:
+                    await asyncio.sleep(1 / join_rate)
         stats.cancel()
     await report(setup.emit, bots, health)
 
 
-def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join_timeout: float, events: Path) -> None:
-    """Fly the parameters' players against `target` for their duration; events go to `events`."""
+def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phase, events: Path) -> None:
+    """Fly the parameters' players against `target` as `join` says, for their duration; events to `events`."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
@@ -82,11 +85,11 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join_timeo
             answer["version"],
             parameters["seed"],
             parameters["view_distance"],
-            join_timeout,
+            join.timeout,
             emitter(out),
             [],
         )
-        asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"]))
+        asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"], join.rate))
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
