@@ -2,7 +2,7 @@ import { system, world } from "@minecraft/server";
 
 const CHUNK_BLOCKS = 16;
 const MARKER = "minecraft:stone";
-const PREGEN_AREA = "autobench:pregen";
+const PREGEN = "autobench:pregen";
 
 let first;
 let start;
@@ -41,7 +41,7 @@ async function pregen({ radius }) {
   for (let x0 = -radius; x0 <= radius; x0 += side) {
     for (let z0 = -radius; z0 <= radius; z0 += side) {
       const [x1, z1] = [Math.min(x0 + side - 1, radius), Math.min(z0 + side - 1, radius)];
-      await manager.createTickingArea(PREGEN_AREA, area(dimension, [x0, z0], [x1, z1]));
+      await manager.createTickingArea(PREGEN, area(dimension, [x0, z0], [x1, z1]));
       for (let dx = x0; dx <= x1; dx++) {
         for (let dz = z0; dz <= z1; dz++) {
           if (dx * dx + dz * dz > radius * radius) continue;
@@ -51,12 +51,12 @@ async function pregen({ radius }) {
           block.setPermutation(permutation);
         }
       }
-      manager.removeTickingArea(PREGEN_AREA);
+      manager.removeTickingArea(PREGEN);
     }
   }
   console.log("autobench pregen done");
 }
 
 system.afterEvents.scriptEventReceive.subscribe(({ id, message }) => {
-  if (id === "autobench:pregen") pregen(JSON.parse(message));
+  if (id === PREGEN) pregen(JSON.parse(message));
 });
