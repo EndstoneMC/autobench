@@ -1,12 +1,12 @@
 question = "What does Endstone cost per tick compared with the BDS build it runs on?"
-scenarios = ["idle", "movement", "join", "join-pregen"]
+scenarios = ["idle", "movement", "join", "join-pregen", "mobs"]
 repeats = 3
 
 [parameters]
 players = [10, 20]
 layout = ["cluster"]
 view-distance = [6]
-mobs-per-player = [0]
+mobs-per-player = [10]
 duration = [60]
 seed = [19990528]
 

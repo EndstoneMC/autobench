@@ -51,6 +51,8 @@ LOOPBACK = "127.0.0.1"
 PORT_FREE_TIMEOUT = 120
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
+CENSUS_EVENT = "autobench:census"
+CENSUS = re.compile(r"autobench census (\d+) ([0-9a-f]{8})$")
 TPS_PERCENTILE = 5
 PERIOD_PERCENTILES = (50, 95, 99)
 ORDER_SEED_BITS = 32
@@ -95,6 +97,14 @@ def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tupl
         return start, {Until.VIEWS_READY: ready, Until.DURATION: ready + seconds}
     time.sleep(seconds)
     return start, {Until.DURATION: start + seconds}
+
+
+def census(console: Console) -> dict[str, Any]:
+    """How many mobs the pack placed and a hash of where."""
+    console.send(f"scriptevent {CENSUS_EVENT}")
+    line = console.wait("the census", lambda line: bool(CENSUS.search(line.rstrip())), PROBE_TIMEOUT)
+    placed, positions = CENSUS.search(line.rstrip()).groups()
+    return {"placed": int(placed), "positions": positions}
 
 
 def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -> tuple[str, int, int]:
@@ -177,18 +187,23 @@ class Session:
         poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         faults: Faults = defaultdict(list)
         samples: list[Sample] = []
+        summaries: dict[str, Any] = {}
         log = directory / "server.log"
         with Console(command, work / "server", log) as console:
             try:
                 start(console)
                 if self.world and (read := terrain(console, self.world)) != (built := self.world.built()["digest"]):
                     faults[Status.INVALID].append(f"terrain digest {read}, built {built}")
+                for rule, value in self.scenario.gamerules.items():
+                    console.send(f"gamerule {rule} {str(value).lower()}")
                 root = psutil.Process(console.process.pid)
                 with Sampler(root, named(root, server.tick_thread), samples):
                     measured, begin, end = window(self.scenario.phases, *act(self.scenario, self.parameters, events))
                 console.wait(
                     f"tick at {end} ms", lambda line: any(t.ms >= end for t in metrics.ticks([line])), PROBE_TIMEOUT
                 )
+                if self.scenario.mob:
+                    summaries["mobs"] = census(console)
                 if code := console.stop():
                     faults[Status.CRASHED].append(f"server exited with {code} on stop")
             except (Exited, Hung) as fault:
@@ -196,7 +211,6 @@ class Session:
         ticks = metrics.ticks(log.read_text(encoding="utf-8").splitlines())
         write_csv(directory / "ticks.csv.gz", Tick._fields, ticks)
         write_csv(directory / "samples.csv.gz", Sample._fields, samples)
-        summaries = {}
         if not faults[Status.CRASHED]:
             summaries["phases"] = {measured: summarise(ticks, samples, begin, end)}
             if events.exists():
@@ -206,6 +220,10 @@ class Session:
                 )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
+            if self.scenario.mob:
+                expected = summaries["bots"]["flying"] * self.parameters["mobs_per_player"]
+                if summaries["mobs"]["placed"] != expected:
+                    faults[Status.INVALID].append(f"placed {summaries['mobs']['placed']} of {expected} mobs")
         record = {
             **header,
             "run": {"id": run.id, "block": run.block},

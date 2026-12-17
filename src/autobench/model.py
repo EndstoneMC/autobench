@@ -70,9 +70,9 @@ class Phase:
 
 @dataclass(frozen=True)
 class Scenario:
-    """What the players do: how they join, the path they fly and the phases measured.
+    """What the players do: how they join, the path they fly, the phases measured and the world's fixtures.
 
-    `pregen` runs on the experiment's pregenerated world.
+    `pregen` runs on the experiment's pregenerated world; `mob` is the mob each bot places `mobs-per-player` of.
     """
 
     name: str
@@ -82,6 +82,8 @@ class Scenario:
     join: Join | None = None
     path: FlightPath | None = None
     pregen: bool = False
+    mob: str | None = None
+    gamerules: Mapping[str, bool | int] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Self:

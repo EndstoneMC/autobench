@@ -1,6 +1,7 @@
 """One flying bot: joins over NetherNet, flies its path at 20 Hz and accounts for its view."""
 
 import asyncio
+import json
 import math
 import time
 import uuid
@@ -25,6 +26,7 @@ EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
+MOBS_EVENT = "autobench:mobs"
 
 
 class Refused(Exception):
@@ -61,7 +63,7 @@ async def every(seconds: float, action: Callable[[], Awaitable[None]], lags: lis
 
 @dataclass(frozen=True)
 class Setup:
-    """What every bot of a fleet shares: the server, its codec, the world and where events go."""
+    """What every bot of a fleet shares: the server, its codec, the world, the fixture and where events go."""
 
     target: str
     codec: ModuleType
@@ -70,6 +72,8 @@ class Setup:
     view_distance: int
     join: Join
     load_timeout: float
+    mob: str | None
+    mobs: int
     emit: Emit
     lags: list[float]
 
@@ -264,7 +268,10 @@ class Bot:
         self.report_ready(False)
 
     def settle(self) -> None:
-        """Fly the bot's path or, without one, hover where it was placed."""
+        """Place the bot's mobs, then fly its path or, without one, hover where it was placed."""
+        if self.setup.mob:
+            offsets = self.flight.around(self.setup.mobs, self.setup.seed ^ self.index)
+            self.command(f"/scriptevent {MOBS_EVENT} {json.dumps({'mob': self.setup.mob, 'at': offsets})}")
         self.deadline.reschedule(None)
         self.settled.set()
         if self.flight is None:

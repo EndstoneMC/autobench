@@ -114,6 +114,8 @@ def fly(target: str, parameters: Mapping[str, Any], scenario: Scenario, seconds:
             parameters["view_distance"],
             scenario.join,
             load.timeout,
+            scenario.mob,
+            parameters["mobs_per_player"],
             emitter(out),
             [],
         )
