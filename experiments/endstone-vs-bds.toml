@@ -4,7 +4,7 @@ repeats = 3
 order-seed = 7
 
 [parameters]
-players = [20, 30]
+players = [10, 20]
 layout = ["spread"]
 view-distance = [6]
 mobs-per-player = [0]
