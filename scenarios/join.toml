@@ -2,5 +2,5 @@ question = "How fast do N players get a ready view in a fresh world when all joi
 metrics = ["load.view-ready", "load.cost", "load.period", "load.tps"]
 join = { timeout = 60, y = 160 }
 phases = [
-  { name = "load", until = "views-ready", timeout = 1800, measure = true },
+  { name = "load", until = "views-ready", timeout = 120, measure = true },
 ]
