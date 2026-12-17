@@ -12,7 +12,6 @@ from autobench.profiler import (
     PT_GNU_EH_FRAME,
     PT_LOAD,
     RECORD_MMAP2,
-    THREAD_ENTRY,
     Names,
     Stack,
     attribute,
@@ -69,8 +68,12 @@ def test_fix_mappings_moves_the_page_offset_of_an_executable_mapping_to_its_segm
     assert pgoffs(data) == [0x4000, 0x6000, 0x3000, 0x2000, 0x3000]
 
 
+CLONE, START = 0x7F00, 0x7F01
+
+
 def stack(ms: float, *frames: str | None) -> Stack:
-    return Stack(ms, (*frames, THREAD_ENTRY))
+    """A sample unwound to the thread's entry through glibc's unnamed start and clone frames."""
+    return Stack(ms, (*frames, None, None), (*range(len(frames)), START, CLONE))
 
 
 def test_attribute_counts_each_named_function_once_per_sample_in_each_whole_tick() -> None:
@@ -79,7 +82,7 @@ def test_attribute_counts_each_named_function_once_per_sample_in_each_whole_tick
         stack(1000, "tick", "tick"),
         stack(1010, None, "tick"),
         stack(1060, "send"),
-        Stack(1070, ("send", None)),
+        Stack(1070, ("send", None), (1, 2)),
         stack(1149, "tick"),
         stack(1160, None),
     ]
@@ -91,6 +94,12 @@ def test_attribute_counts_each_named_function_once_per_sample_in_each_whole_tick
     assert profile["functions"]["send"]["se"] == pytest.approx(PERIOD_MS * (4 / 3) ** 0.5 / 3**0.5)
     assert profile["unwound"] == pytest.approx(5 / 6)
     assert profile["named"] == pytest.approx(4 / 5)
+
+
+def test_named_leaves_out_the_frames_every_unwound_sample_shares() -> None:
+    samples = [Stack(ms, (None, "start_thread", "clone3"), (ms, START, CLONE)) for ms in (1000, 1001)]
+    samples.append(Stack(1002, ("tick", "start_thread", "clone3"), (1, START, CLONE)))
+    assert attribute(samples, [Tick(0, 1000), Tick(1, 1001), Tick(2, 1002)])["named"] == pytest.approx(1 / 3)
 
 
 def test_names_name_functions_only_in_a_binary_where_every_function_of_the_table_starts_one(tmp_path: Path) -> None:

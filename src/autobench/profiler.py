@@ -12,7 +12,7 @@ from array import array
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -25,8 +25,6 @@ PERIOD_MS = PERIOD_NS / 1_000_000
 STACK_BYTES = 16384
 # The ring buffer that loses no sample, within the memory an unprivileged perf may lock by default.
 BUFFER = "1M"
-# glibc's entry of every thread: a call chain unwound to it is whole.
-THREAD_ENTRY = "start_thread"
 TRUSTED_UNWOUND = 0.9
 # The longest perf's start, the bots' stop after the window and the processing of a profile take on ci.
 PROFILE_SECONDS = 120
@@ -114,7 +112,7 @@ def fix_mappings(data: Path) -> None:
         f.write(records)
 
 
-FRAME = re.compile(r"\s+[0-9a-f]+ (\S+) \((.*?)(?:\+0x([0-9a-f]+))?\)$")
+FRAME = re.compile(r"\s+([0-9a-f]+) (\S+) \((.*?)(?:\+0x([0-9a-f]+))?\)$")
 UNKNOWN = "[unknown]"
 # An Endstone symbol table's functions: the mangled names, with their vaddrs in the BDS build it is for.
 SYMBOL = re.compile(r'\{"(_Z\w+)", (\d+)\}')
@@ -149,10 +147,11 @@ class Names:
 
 
 class Stack(NamedTuple):
-    """A sample: its wall-clock ms and its frames' names, leaf first, None where unnamed."""
+    """A sample: its wall-clock ms, its frames' names, None where unnamed, and their addresses, leaf first."""
 
     ms: float
     frames: tuple[str | None, ...]
+    ips: tuple[int, ...]
 
 
 def stacks(data: Path, names: Names) -> Iterator[Stack]:
@@ -160,26 +159,27 @@ def stacks(data: Path, names: Names) -> Iterator[Stack]:
     looked up one byte before its return address, which a call at a function's end leaves past it."""
     script = ["perf", "script", "-i", str(data), "-F", "time,ip,sym,dsoff", "--no-demangle"]
     with subprocess.Popen(script, stdout=subprocess.PIPE, text=True) as perf:
-        ms, frames = 0.0, []
+        ms, frames, ips = 0.0, [], []
         for line in perf.stdout:
             if frame := FRAME.match(line):
-                symbol, binary, offset = frame.groups()
+                ip, symbol, binary, offset = frame.groups()
                 if symbol == UNKNOWN:
                     symbol = offset and names(binary, int(offset, 16) - (1 if frames else 0))
                 frames.append(symbol)
+                ips.append(int(ip, 16))
             elif line.strip():
                 ms = float(line.strip().rstrip(":")) * MS_PER_S
             else:
-                yield Stack(ms, tuple(frames))
-                frames = []
+                yield Stack(ms, tuple(frames), tuple(ips))
+                frames, ips = [], []
     if perf.returncode:
         raise subprocess.CalledProcessError(perf.returncode, script)
 
 
 def attribute(samples: Sequence[Stack], ticks: Sequence[Tick]) -> dict[str, Any]:
     """Each named function's ms per tick, inclusive, as mean and standard error over the ticks that start and end
-    within the samples; the thread's ms per tick; the share of samples unwound to the thread's entry, and the share
-    of those with a named frame below it."""
+    within the samples; the thread's ms per tick; the share of samples unwound to the thread's entry, the outermost
+    frame most samples end in; and the share of those with a named frame below the frames they all share."""
     spans = [(a.ms, b.ms) for a, b in pairwise(ticks) if samples[0].ms <= a.ms and b.ms <= samples[-1].ms]
     starts = [start for start, _ in spans]
     counts = [Counter[str]() for _ in spans]
@@ -189,8 +189,11 @@ def attribute(samples: Sequence[Stack], ticks: Sequence[Tick]) -> dict[str, Any]
         if index >= 0 and sample.ms < spans[index][1]:
             totals[index] += 1
             counts[index].update({name for name in sample.frames if name})
-    unwound = [sample.frames for sample in samples if THREAD_ENTRY in sample.frames]
-    named = [frames for frames in unwound if any(frames[: frames.index(THREAD_ENTRY)])]
+    [(entry, _)] = Counter(sample.ips[-1] for sample in samples).most_common(1)
+    unwound = [sample for sample in samples if sample.ips[-1] == entry]
+    outermost = zip(*(sample.ips[::-1] for sample in unwound), strict=False)
+    shared = sum(1 for _ in takewhile(lambda ips: len(set(ips)) == 1, outermost))
+    named = [sample for sample in unwound if any(sample.frames[: len(sample.frames) - shared])]
     names = {name for count in counts for name in count}
     functions = {name: per_tick([count[name] for count in counts]) for name in names}
     return {
