@@ -5,7 +5,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
@@ -18,7 +18,7 @@ from autobench.bot.flight import Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
 from autobench.bot.view import View
-from autobench.model import Join
+from autobench.model import Scenario
 
 TICK_SECONDS = 0.05
 EYE_HEIGHT = 1.62
@@ -68,11 +68,8 @@ class Setup:
     version: str
     seed: int
     view_distance: int
-    join: Join
-    load_timeout: float
-    mob: str | None
+    scenario: Scenario
     mobs: int
-    gamerules: Mapping[str, bool | int]
     emit: Emit
     lags: list[float]
 
@@ -138,7 +135,7 @@ class Bot:
         self.live = True
         self.reach(Stage.START)
         try:
-            async with asyncio.timeout(self.setup.join.timeout) as self.deadline:
+            async with asyncio.timeout(self.setup.scenario.join.timeout) as self.deadline:
                 self.connection = await nethernet.connect(
                     f"http://{self.setup.target}", identity_signer=self.login.signer()
                 )
@@ -260,7 +257,7 @@ class Bot:
 
     def place(self) -> None:
         """Teleport to the placing height above the spawn."""
-        self.command(f"/tp @s {self.pos.x:.3f} {self.setup.join.y:.3f} {self.pos.z:.3f}")
+        self.command(f"/tp @s {self.pos.x:.3f} {self.setup.scenario.join.y:.3f} {self.pos.z:.3f}")
 
     def placed(self) -> None:
         self.reach(Stage.PLACE)
@@ -270,10 +267,10 @@ class Bot:
 
     def settle(self) -> None:
         """Summon the bot's mobs at its height to fall to the ground, then fly its path or hover where it was placed."""
-        if self.setup.mob:
+        if self.setup.scenario.mob:
             for dx, dz in self.flight.around(self.setup.mobs, self.setup.seed ^ self.index):
-                at = f"{self.pos.x + dx:.3f} {self.setup.join.y:.3f} {self.pos.z + dz:.3f}"
-                self.command(f"/summon {self.setup.mob} {at}")
+                at = f"{self.pos.x + dx:.3f} {self.setup.scenario.join.y:.3f} {self.pos.z + dz:.3f}"
+                self.command(f"/summon {self.setup.scenario.mob} {at}")
         self.deadline.reschedule(None)
         self.settled.set()
         self.reach(Stage.HOVER if self.flight is None else Stage.FLY)
@@ -300,11 +297,11 @@ class Bot:
             self.send(self.packets["ClientCacheStatusPacket"](enabled=False))
         elif packet.status == bp.PlayStatus.PLAYER_SPAWN:
             self.reach(Stage.SPAWN)
-            self.deadline.reschedule(asyncio.get_running_loop().time() + self.setup.load_timeout)
+            self.deadline.reschedule(asyncio.get_running_loop().time() + self.setup.scenario.loading.timeout)
             loading = bp.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
-            for rule, value in self.setup.gamerules.items():
+            for rule, value in self.setup.scenario.gamerules.items():
                 self.command(f"/gamerule {rule} {str(value).lower()}")
             self.request_flight()
             self.place()
@@ -400,7 +397,7 @@ class Bot:
         placing = (
             self.stage is Stage.SPAWN
             and packet.reset_position == mode.TELEPORT
-            and round(packet.pos.y - EYE_HEIGHT) == self.setup.join.y
+            and round(packet.pos.y - EYE_HEIGHT) == self.setup.scenario.join.y
         )
         if not placing:
             deviation = self.deviation(packet, self.tick)
@@ -413,7 +410,7 @@ class Bot:
 
     def on_AddActorPacket(self, packet: Any) -> None:
         """A mob of the fixture's type at the summoning height is one a bot summoned."""
-        if packet.actor_type == self.setup.mob and round(packet.pos.y) == self.setup.join.y:
+        if packet.actor_type == self.setup.scenario.mob and round(packet.pos.y) == self.setup.scenario.join.y:
             self.summoned.append(packet.runtime_id)
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:

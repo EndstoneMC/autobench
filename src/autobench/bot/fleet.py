@@ -16,7 +16,7 @@ from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
-from autobench.model import FlightPath, Limits, Scenario, Until
+from autobench.model import FlightPath, Limits, Scenario
 from autobench.servers import poll
 from autobench.status import Faults, Status
 
@@ -83,8 +83,8 @@ async def fly_all(
         async with asyncio.TaskGroup() as flights:
             for bot in bots:
                 flights.create_task(bot.run())
-                if setup.join.rate:
-                    await asyncio.sleep(1 / setup.join.rate)
+                if setup.scenario.join.rate:
+                    await asyncio.sleep(1 / setup.scenario.join.rate)
             for bot in bots:
                 await bot.settled.wait()
             hold = mark()
@@ -109,7 +109,6 @@ def fly(
     mark: Callable[[], float],
 ) -> tuple[float, float]:
     """Join the parameters' players to `target` as `scenario` says, then hold; returns the `mark`s of both ends."""
-    [load] = [phase for phase in scenario.phases if phase.until is Until.VIEWS_READY]
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with gzip.open(events, "wt", encoding="utf-8") as out:
@@ -119,11 +118,8 @@ def fly(
             answer["version"],
             parameters["seed"],
             parameters["view_distance"],
-            scenario.join,
-            load.timeout,
-            scenario.mob,
+            scenario,
             parameters["mobs_per_player"],
-            scenario.gamerules,
             emitter(out),
             [],
         )

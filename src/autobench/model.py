@@ -96,6 +96,12 @@ class Scenario:
             fields["path"] = FlightPath(**flight)
         return cls(name=path.stem, **fields)
 
+    @property
+    def loading(self) -> Phase:
+        """The phase that ends once every view is ready."""
+        [load] = [phase for phase in self.phases if phase.until is Until.VIEWS_READY]
+        return load
+
 
 @dataclass(frozen=True)
 class Parameters:
