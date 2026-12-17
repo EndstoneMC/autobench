@@ -1,6 +1,7 @@
 """One flying bot: joins over NetherNet, flies its path at 20 Hz and accounts for its view."""
 
 import asyncio
+import math
 import time
 import uuid
 from collections import Counter
@@ -100,6 +101,7 @@ class Bot:
         self.pos = bp.Vec3()
         self.rot = bp.Vec2()
         self.centre = bp.Vec3()
+        self.path: list[float] = []
         self.placed_tick = 0
         self.flying_tick: int | None = None
         self.tick = 0
@@ -238,7 +240,8 @@ class Bot:
         now = time.time()
         since, self.since = self.since, now
         counts, self.counts = self.counts, Counter()
-        return {"bot": self.index, "since": since, **counts, **self.view.take(now)}
+        path, self.path = self.path, []
+        return {"bot": self.index, "since": since, **counts, "path": path, **self.view.take(now)}
 
     def place(self) -> None:
         """Teleport to the path's start above the spawn by the bot's own command, as an operator."""
@@ -313,7 +316,11 @@ class Bot:
     def on_NetworkChunkPublisherUpdatePacket(self, packet: Any) -> None:
         listed = {(p.x, p.z) for p in packet.server_built_chunks}
         ready = self.view.ready
-        self.view.update(time.time(), (packet.position.x, packet.position.z), packet.radius, listed)
+        published = (packet.position.x, packet.position.z)
+        self.view.update(time.time(), published, packet.radius, listed)
+        if self.stage is Stage.FLY:
+            planned = self.planned(self.tick)
+            self.path.append(math.dist(published, (planned.x, planned.z)))
         self.report_ready(ready)
 
     def on_LevelChunkPacket(self, packet: Any) -> None:

@@ -3,7 +3,6 @@
 import asyncio
 import importlib
 import json
-import statistics
 import time
 import urllib.request
 from collections import Counter
@@ -13,12 +12,17 @@ from typing import Any, TextIO
 
 from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
+from autobench.bot.view import CHUNK_BLOCKS
+from autobench.metrics import percentile
 from autobench.model import FlightPath, Limits, Phase
 from autobench.servers import poll
 
 PING_TIMEOUT = 30
 STATS_SECONDS = 5
 LAG_PERCENTILE = 99
+PATH_PERCENTILE = 99
+# Further than a chunk off its path, the server streams a bot a different view than the path's.
+PATH_BOUND_BLOCKS = CHUNK_BLOCKS
 
 
 def emitter(out: TextIO) -> Emit:
@@ -49,7 +53,7 @@ class Health:
         cpu, self.cpu = self.cpu, time.process_time()
         lags = self.lags.copy()
         self.lags.clear()
-        p99 = statistics.quantiles(lags, n=100, method="inclusive")[LAG_PERCENTILE - 1] if len(lags) > 1 else 0.0
+        p99 = percentile(lags, LAG_PERCENTILE) if len(lags) > 1 else 0.0
         return {
             "since": since,
             "share": (self.cpu - cpu) / (self.since - since),
@@ -107,9 +111,11 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phas
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
-    """Flying bots, losses, ready views, corrections and bot health over a run; and what breaks the run."""
+    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and what breaks it."""
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
+    stats = [line for line in lines if line["event"] == "stats"]
+    path = [distance for line in stats for distance in line["path"]]
     corrections = Counter(line["kind"] for line in lines if line["event"] == "correction")
     result = {
         "flying": sum(line["event"] == "flight" for line in lines),
@@ -117,6 +123,9 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "corrections_per_bot": corrections["prediction"] / players,
         "resets": corrections["reset"],
+        "tracked": len({line["bot"] for line in stats if line["path"]}),
+        "path_max": max(path, default=0.0),
+        "path_p99": percentile(path, PATH_PERCENTILE) if len(path) > 1 else 0.0,
         "share_max": max((line["share"] for line in health), default=0.0),
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
@@ -127,6 +136,10 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         broken.append(f"bots lost: {dict(result['lost'])}")
     if result["ready"] < players:
         broken.append(f"{players - result['ready']} of {players} views never ready")
+    if result["tracked"] < result["flying"]:
+        broken.append(f"{result['flying'] - result['tracked']} flying bots never had their view moved by the server")
+    if result["path_max"] > PATH_BOUND_BLOCKS:
+        broken.append(f"server {result['path_max']:.1f} blocks off a bot's path, over {PATH_BOUND_BLOCKS}")
     if result["resets"]:
         broken.append(f"{result['resets']} resets: the server moved bots off their paths")
     if result["share_max"] > limits.bot_cpu_share:
