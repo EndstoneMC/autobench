@@ -170,6 +170,14 @@ def merge(base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def read_based(path: Path) -> dict[str, Any]:
+    """A file's fields over those of its `base` file."""
+    fields = read(path)
+    if base := fields.pop("base", None):
+        return merge(read_based(path.with_stem(base)), fields)
+    return fields
+
+
 @dataclass(frozen=True)
 class Server:
     """How to install, configure and launch a server.
@@ -188,14 +196,9 @@ class Server:
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        fields = read(path)
+        fields = read_based(path)
         fields["settings"] = {name: snake(keys) for name, keys in fields.get("settings", {}).items()}
         for keys in fields["settings"].values():
             if unknown := keys.keys() - PARAMETERS:
                 raise ValueError(f"{path.name}: unknown parameters {sorted(unknown)}")
-        if base := fields.pop("base", None):
-            inherited = cls.load(path.with_stem(base))
-            fields["settings"] = merge(inherited.settings, fields["settings"])
-            fields["config"] = merge(inherited.config, fields.get("config", {}))
-            fields.setdefault("tick_thread", inherited.tick_thread)
         return cls(name=path.stem, **fields)
