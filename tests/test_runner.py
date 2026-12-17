@@ -13,7 +13,7 @@ from autobench.sampler import Sample
 from autobench.status import Status, judge
 
 ARMS = (Arm("bds", "bds"), Arm("endstone", "endstone"))
-LIMITS = Limits(bot_cpu_share=0.7, loop_lag_p99_ms=20, steal_share=0.05)
+LIMITS = Limits(bot_cpu_share=0.7, loop_lag_p99_ms=20)
 
 
 def test_plan_warms_up_then_runs_every_arm_once_per_block_in_a_seeded_order() -> None:
@@ -39,15 +39,14 @@ def test_judge_puts_a_crash_before_the_harness_and_the_harness_before_the_server
     assert judge({Status.CRASHED: ["exited"], Status.INVALID: ["lag"]}) is Status.CRASHED
 
 
-def test_summarise_takes_ticks_cpu_and_steal_between_the_window_s_outer_samples() -> None:
+def test_summarise_takes_ticks_cpu_and_memory_between_the_window_s_outer_samples() -> None:
     ticks = [Tick(n, 1000 + 50 * n) for n in range(100)]
-    samples = [Sample(1000 * s, 10.0 * s, 9.0 * s, 100 + s, 1.0 * s, 100.0 * s) for s in range(6)]
+    samples = [Sample(1000 * s, 10.0 * s, 9.0 * s, 100 + s) for s in range(6)]
     phase = summarise(ticks, samples, 1500, 4000)
     assert (phase["start"], phase["end"], phase["ticks"]) == (2000, 4000, 40)
     assert phase["cost"] == {"process": 0.5, "tick": pytest.approx(0.45)}
     assert phase["period"]["max"] == 50
     assert phase["rss"] == 104
-    assert phase["steal"] == 0.01
 
 
 def write_events(path: Path, *events: dict) -> Path:

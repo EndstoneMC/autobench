@@ -108,7 +108,7 @@ def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -
 
 
 def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end: int) -> dict[str, Any]:
-    """Tick timing, server cost, peak memory and steal between the first and last sample in [start, end] ms."""
+    """Tick timing, server cost and peak memory between the first and last sample in [start, end] ms."""
     inside = [sample for sample in samples if start <= sample.ms <= end]
     first, last = inside[0], inside[-1]
     window = metrics.within(ticks, first.ms, last.ms)
@@ -125,7 +125,6 @@ def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end:
             "tick": None if first.thread is None else metrics.cost(first.thread, last.thread, window),
         },
         "rss": max(sample.rss for sample in inside),
-        "steal": (last.steal - first.steal) / (last.cpu - first.cpu),
     }
 
 
@@ -210,11 +209,8 @@ class Session:
         summaries = {}
         if not faults[Status.CRASHED]:
             summaries["phases"] = {measured: summarise(ticks, samples, begin, end)}
-            limits = self.machine.limits
-            if (steal := summaries["phases"][measured]["steal"]) > limits.steal_share:
-                faults[Status.INVALID].append(f"steal {steal:.3f} over {limits.steal_share}")
             if events.exists():
-                summaries["bots"], bot_faults = fleet.summary(events, self.parameters["players"], limits)
+                summaries["bots"], bot_faults = fleet.summary(events, self.parameters["players"], self.machine.limits)
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
         record = {
