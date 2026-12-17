@@ -5,12 +5,12 @@ import json
 import math
 import shutil
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from autobench.bot.view import CHUNK_BLOCKS
-from autobench.model import SERVERS, Arm, Experiment, Scenario, Server
+from autobench.model import SERVERS, Arm, Experiment, Scenario, Server, merge
 from autobench.resolve import VANILLA, Package, sha256, tree_digest
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, install, level, locked
 
@@ -21,6 +21,8 @@ PREGEN_LINE = "autobench pregen "
 PREGEN_DONE = "autobench pregen done"
 # A ticking area loads tens of chunks a second.
 PREGEN_CHUNK_SECONDS = 1
+# The build loads its whole chunk set as one ticking area.
+ONE_AREA = {"server.properties": {"transient-ticking-area-max-chunks": "unlimited"}}
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,8 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
     partial = world.directory.with_suffix(".partial")
     for stale in (work, partial):
         shutil.rmtree(stale, ignore_errors=True)
-    command = install(Arm(world.build.name, VANILLA), servers[VANILLA], parameters, [world.build], CACHE, work)
+    server = replace(servers[VANILLA], config=merge(servers[VANILLA].config, ONE_AREA))
+    command = install(Arm(world.build.name, VANILLA), server, parameters, [world.build], CACHE, work)
     with Console(command, work / "server", work / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
         console.send(f"scriptevent {PREGEN_EVENT} {json.dumps({'radius': world.radius})}")
