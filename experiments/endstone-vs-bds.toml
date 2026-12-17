@@ -1,5 +1,5 @@
-question = "How fast does Endstone ready the views of joining players compared with the BDS build it runs on?"
-scenarios = ["join", "join-pregen"]
+question = "What does Endstone cost per tick compared with the BDS build it runs on?"
+scenarios = ["idle", "movement"]
 repeats = 3
 
 [parameters]

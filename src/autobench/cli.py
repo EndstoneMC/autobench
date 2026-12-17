@@ -3,6 +3,7 @@
 import argparse
 import signal
 import traceback
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -34,9 +35,8 @@ def command() -> None:
     resolve = commands.add_parser("resolve", help=f"lock the latest versions an experiment runs in {LOCK_FILE}")
     resolve.add_argument("experiment")
     resolve.add_argument("--machine", required=True)
-    run = commands.add_parser("run", help="run a session of an experiment's arms in a scenario")
+    run = commands.add_parser("run", help="run a session of an experiment's arms in each of its scenarios")
     run.add_argument("experiment")
-    run.add_argument("scenario")
     run.add_argument("--machine", required=True)
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
     args = parser.parse_args()
@@ -51,10 +51,12 @@ def command() -> None:
             raise SystemExit(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
         write_lock(lock(experiment, servers), LOCK_FILE)
         return
-    scenario = load_all(Scenario.load, SCENARIOS)[args.scenario]
+    scenarios = load_all(Scenario.load, SCENARIOS)
     packages = read_lock(LOCK_FILE)
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
-    session = Session(experiment, scenario, machine, servers, packages, parameters)
-    if red := sum(session.run()[status] for status in RED):
+    statuses = Counter[Status]()
+    for name in experiment.scenarios:
+        statuses += Session(experiment, scenarios[name], machine, servers, packages, parameters).run()
+    if red := sum(statuses[status] for status in RED):
         raise SystemExit(f"{red} runs failed or crashed")

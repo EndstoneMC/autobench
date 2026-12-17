@@ -34,8 +34,7 @@ jobs:
         with:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
-      - run: uv run autobench run endstone-vs-bds idle --machine github-linux
-      - run: uv run autobench run endstone-vs-bds movement --machine github-linux
+      - run: uv run autobench run endstone-vs-bds --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
