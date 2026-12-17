@@ -156,14 +156,13 @@ def main() -> None:
         return
     experiment = load_all(Experiment.load, Path("experiments"))[args.experiment]
     servers = load_all(Server.load, Path("servers"))
+    if args.command == "idle":
+        hold_idle(experiment, servers)
+        return
+    machine = load_all(Machine.load, Path("machines"))[args.machine]
     if args.command == "resolve":
-        machine = load_all(Machine.load, Path("machines"))[args.machine]
         if (most := max(experiment.parameters.players)) > machine.max_players:
             raise SystemExit(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
         write_lock(lock(experiment, servers), LOCK_FILE)
-        return
-    if args.command == "idle":
-        hold_idle(experiment, servers)
     else:
-        machine = load_all(Machine.load, Path("machines"))[args.machine]
         fly_arms(experiment, load_all(Scenario.load, Path("scenarios"))[args.scenario], machine, servers)
