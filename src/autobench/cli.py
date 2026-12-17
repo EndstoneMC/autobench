@@ -48,7 +48,7 @@ def command() -> None:
     machine = load_all(Machine.load, MACHINES)[args.machine]
     if args.command == "resolve":
         if (most := max(experiment.parameters.players)) > machine.max_players:
-            raise SystemExit(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
+            raise ValueError(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
         write_lock(lock(experiment, servers), LOCK_FILE)
         return
     scenarios = load_all(Scenario.load, SCENARIOS)
