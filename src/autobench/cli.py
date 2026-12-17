@@ -5,6 +5,7 @@ import json
 import signal
 import traceback
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
@@ -29,6 +30,11 @@ def main() -> None:
     except Exception:
         traceback.print_exc()
         raise SystemExit(HARNESS_ERROR) from None
+
+
+def cell(scenarios: Sequence[Scenario], name: str | None) -> list[Scenario]:
+    """The scenarios a cell runs: the one named, else all."""
+    return [{scenario.name: scenario for scenario in scenarios}[name]] if name else list(scenarios)
 
 
 def command() -> None:
@@ -86,12 +92,11 @@ def command() -> None:
         return
     known = load_all(Scenario.load, SCENARIOS)
     scenarios = [known[name] for name in experiment.scenarios]
-    cell = [{s.name: s for s in scenarios}[args.scenario]] if args.scenario else scenarios
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
     if args.command == "plan":
         machine = load_all(Machine.load, MACHINES)[args.machine]
-        lines, faults = summary(experiment, cell, machine, parameters)
+        lines, faults = summary(experiment, cell(scenarios, args.scenario), machine, parameters)
         print("\n".join(lines))
         if faults:
             raise SystemExit("; ".join(faults))
@@ -106,7 +111,7 @@ def command() -> None:
     if pregenerated and not pregenerated.directory.exists():
         build(pregenerated, servers, parameters, WORK.absolute() / f"pregen-{pregenerated.key}")
     statuses = Counter[Status]()
-    for scenario in cell:
+    for scenario in cell(scenarios, args.scenario):
         world = pregenerated if scenario.pregen else None
         statuses += Session(experiment, scenario, machine, servers, packages, parameters, world).run()
     if red := sum(statuses[status] for status in SERVER_FAULTS):
