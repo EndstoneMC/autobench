@@ -243,7 +243,7 @@ class Bot:
     def place(self) -> None:
         """Teleport to the path's start above the spawn by the bot's own command, as an operator."""
         origin = bp.CommandOriginData(type=bp.CommandOriginType.PLAYER, uuid=self.login.player_id)
-        command = f"/tp @s {self.pos.x} {self.flight.path.y} {self.pos.z}"
+        command = f"/tp @s {self.pos.x:.3f} {self.flight.path.y:.3f} {self.pos.z:.3f}"
         self.send(
             self.packets["CommandRequestPacket"](command=command, origin=origin, version=bp.CurrentCmdVersion.LATEST)
         )
@@ -296,6 +296,7 @@ class Bot:
 
     def on_StartGamePacket(self, packet: Any) -> None:
         self.runtime_id = packet.runtime_id
+        self.pos = packet.pos
         self.rot = packet.rot
         self.since = time.time()
         self.view = View(packet.server_enabled_client_side_generation, self.since)
