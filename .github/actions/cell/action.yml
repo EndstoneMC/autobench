@@ -12,9 +12,16 @@ inputs:
 runs:
   using: composite
   steps:
+    - shell: bash
+      env:
+        EXPERIMENT: ${{ inputs.experiment }}
+        SCENARIO: ${{ inputs.scenario }}
+      run: |
+        echo "EXPERIMENT=$EXPERIMENT" >> "$GITHUB_ENV"
+        echo "CELL=$EXPERIMENT${SCENARIO:+ --scenario $SCENARIO}" >> "$GITHUB_ENV"
     - id: plan
       shell: bash
-      run: uv run autobench plan ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
+      run: uv run autobench plan $CELL --machine github-linux
     # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
     - id: downloads
       shell: bash
@@ -28,7 +35,7 @@ runs:
     - id: world
       shell: bash
       run: |
-        key=$(uv run autobench world ${{ inputs.experiment }})
+        key=$(uv run autobench world "$EXPERIMENT")
         echo "key=$key" >> "$GITHUB_OUTPUT"
     - if: steps.world.outputs.key
       uses: actions/cache@v6.1.0
@@ -36,7 +43,7 @@ runs:
         path: worlds/${{ steps.world.outputs.key }}
         key: world-${{ steps.world.outputs.key }}
     - shell: bash
-      run: timeout ${{ steps.plan.outputs.minutes }}m uv run autobench run ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
+      run: timeout ${{ steps.plan.outputs.minutes }}m uv run autobench run $CELL --machine github-linux
     - if: always()
       uses: actions/upload-artifact@v7.0.2
       with:

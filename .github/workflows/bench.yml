@@ -8,6 +8,9 @@ on:
         required: true
         default: endstone-vs-bds
 
+env:
+  EXPERIMENT: ${{ inputs.experiment }}
+
 jobs:
   resolve:
     runs-on: ubuntu-latest
@@ -19,14 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run autobench resolve ${{ inputs.experiment }} --machine github-linux
+      - run: uv run autobench resolve "$EXPERIMENT" --machine github-linux
       - id: scenarios
         run: |
-          list=$(uv run autobench scenarios ${{ inputs.experiment }})
+          list=$(uv run autobench scenarios "$EXPERIMENT")
           echo "list=$list" >> "$GITHUB_OUTPUT"
-      - run: |
-          for scenario in $(jq -r '.[]' <<< '${{ steps.scenarios.outputs.list }}'); do
-            uv run autobench plan ${{ inputs.experiment }} --machine github-linux --scenario "$scenario"
+          for scenario in $(jq -r '.[]' <<< "$list"); do
+            uv run autobench plan "$EXPERIMENT" --machine github-linux --scenario "$scenario"
           done
       - uses: actions/upload-artifact@v7.0.2
         with:
