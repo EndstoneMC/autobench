@@ -17,7 +17,7 @@ import nethernet
 from autobench.bot.flight import Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
-from autobench.bot.view import View
+from autobench.bot.view import CHUNK_BLOCKS, View
 from autobench.model import Scenario
 
 TICK_SECONDS = 0.05
@@ -25,6 +25,7 @@ EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
+PLACE_XZ = CHUNK_BLOCKS // 2
 
 
 class Refused(Exception):
@@ -256,8 +257,8 @@ class Bot:
         )
 
     def place(self) -> None:
-        """Teleport to the placing height above the spawn."""
-        self.command(f"/tp @s {self.pos.x:.3f} {self.setup.scenario.join.y:.3f} {self.pos.z:.3f}")
+        """Teleport to the placing height above the centre of chunk (0, 0)."""
+        self.command(f"/tp @s {PLACE_XZ} {self.setup.scenario.join.y} {PLACE_XZ}")
 
     def placed(self) -> None:
         self.reach(Stage.PLACE)

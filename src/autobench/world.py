@@ -25,7 +25,7 @@ PREGEN_TIMEOUT = 1800
 
 @dataclass(frozen=True)
 class World:
-    """Every chunk within `radius` of the spawn chunk of a world from `seed`, built by `build` with the pack."""
+    """Every chunk within `radius` of chunk (0, 0) of a world from `seed`, built by `build` with the pack."""
 
     build: Package
     seed: int
@@ -33,7 +33,7 @@ class World:
 
     @property
     def chunks(self) -> list[ChunkPos]:
-        """The chunk set as offsets from the spawn chunk."""
+        """The chunk set as offsets from chunk (0, 0)."""
         return sorted(disc((0, 0), self.radius))
 
     @property
