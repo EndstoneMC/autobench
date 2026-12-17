@@ -44,7 +44,6 @@ def main() -> None:
         return
     scenario = load_all(Scenario.load, SCENARIOS)[args.scenario]
     packages = read_lock(LOCK_FILE)
-    # The most players and the first level of every other parameter.
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
     files = (

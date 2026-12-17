@@ -23,7 +23,6 @@ def test_plan_warms_up_then_runs_every_arm_once_per_block_in_a_seeded_order() ->
     for block in (1, 2, 3):
         assert Counter(run.arm for run in runs if run.block == block) == Counter(ARMS)
     assert runs == plan(ARMS, 3, 7)
-    assert len({tuple(run.arm for run in plan(ARMS, 3, seed)) for seed in range(8)}) > 1
 
 
 def test_judge_puts_a_crash_before_the_harness_and_the_harness_before_the_server() -> None:

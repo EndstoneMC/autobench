@@ -76,9 +76,9 @@ def start(console: Console) -> None:
 def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tuple[int, int]:
     """Fly the players if the scenario joins any, else hold the server idle; returns the duration's window in ms."""
     seconds = parameters["duration"]
-    if any(phase.until is Until.JOINED for phase in scenario.phases):
+    if joins := [phase for phase in scenario.phases if phase.until is Until.JOINED]:
+        [join] = joins
         [path] = [phase.path for phase in scenario.phases if phase.path]
-        [join] = [phase for phase in scenario.phases if phase.until is Until.JOINED]
         begin = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join, events)
     else:
         begin = time.time()
@@ -178,7 +178,7 @@ class Session:
         record = {
             "schema": SCHEMA,
             **self.provenance,
-            "run": {"id": run.id, "session": directory.parent.name, "block": run.block},
+            "run": {"id": run.id, "block": run.block},
             "order_seed": self.experiment.order_seed,
             "arm": asdict(run.arm),
             "parameters": self.parameters,
