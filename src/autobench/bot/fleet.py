@@ -12,8 +12,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-import bedrock_protocol as bp
-
 from autobench.bot.worker import Share
 from autobench.model import FlightPath, Machine
 
@@ -22,16 +20,13 @@ PING_POLL_SECONDS = 1
 
 
 def ping(target: str) -> dict[str, Any]:
-    """The server's `GET /v1/join` answer, empty until it publishes its status; refuses a protocol without a codec."""
+    """The server's `GET /v1/join` answer, empty until it publishes its status."""
     deadline = time.monotonic() + PING_TIMEOUT
     while not (body := urllib.request.urlopen(f"http://{target}/v1/join").read()):
         if time.monotonic() > deadline:
             raise TimeoutError(f"{target} published no status in {PING_TIMEOUT} s")
         time.sleep(PING_POLL_SECONDS)
-    answer = json.loads(body)
-    if bp.ProtocolVersion.get(answer["protocol"]) is None:
-        raise ValueError(f"no bedrock-protocol codec for protocol {answer['protocol']} ({answer['version']})")
-    return answer
+    return json.loads(body)
 
 
 def record(process: subprocess.Popen[str], path: Path, joined: Callable[[int], None]) -> None:

@@ -114,16 +114,16 @@ def hold_idle(experiment: Experiment, machine: Machine, servers: Mapping[str, Se
 
 
 def wait_until_free(port: int) -> None:
-    """Wait until a server can bind `port` over TCP and UDP again."""
+    """Wait until a server can bind `port` over TCP again."""
     deadline = time.monotonic() + PORT_FREE_TIMEOUT
-    while not all(bindable(kind, port) for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM)):
+    while not bindable(port):
         if time.monotonic() > deadline:
             raise TimeoutError(f"port {port} still in use after {PORT_FREE_TIMEOUT} s")
         time.sleep(PORT_POLL_SECONDS)
 
 
-def bindable(kind: socket.SocketKind, port: int) -> bool:
-    with socket.socket(socket.AF_INET, kind) as s:
+def bindable(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
             s.bind(("", port))
         except OSError:
