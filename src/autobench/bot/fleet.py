@@ -145,11 +145,8 @@ def view_ready(events: Path, begin: float) -> dict[str, float]:
     return {"p50": statistics.median(seconds), "max": max(seconds)} if seconds else {}
 
 
-def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[dict[str, Any], Faults]:
-    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and its faults.
-
-    Flight and path tracking judge a run only when its bots `flies`.
-    """
+def summary(events: Path, players: int, flies: bool, mobs: int, limits: Limits) -> tuple[dict[str, Any], Faults]:
+    """Flying bots, losses, ready views, placed mobs, path tracking, corrections and bot health; and the faults."""
     with gzip.open(events, "rt", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
@@ -186,6 +183,8 @@ def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[di
     if result["resets"]:
         failed.append(f"{result['resets']} resets: the server moved bots off their paths")
     invalid = []
+    if result["placed"] != (expected := result["flying"] * mobs):
+        invalid.append(f"placed {result['placed']} of {expected} mobs")
     if result["rejected"]:
         invalid.append(f"{result['rejected']} bots sent a packet the server rejected")
     if result["share_max"] > limits.bot_cpu_share:

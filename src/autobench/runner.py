@@ -204,17 +204,14 @@ class Session:
             summaries["phases"] = {measured: summarise(ticks, samples, begin, end)}
             if events.exists():
                 flies = self.scenario.path is not None
+                mobs = self.parameters["mobs_per_player"] if self.scenario.mob else 0
                 summaries["bots"], bot_faults = fleet.summary(
-                    events, self.parameters["players"], flies, self.machine.limits
+                    events, self.parameters["players"], flies, mobs, self.machine.limits
                 )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
                 if f"{measured}.view-ready" in self.scenario.metrics:
                     summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, begin / MS_PER_S)
-            if self.scenario.mob:
-                expected = summaries["bots"]["flying"] * self.parameters["mobs_per_player"]
-                if (placed := summaries["bots"]["placed"]) != expected:
-                    faults[Status.INVALID].append(f"placed {placed} of {expected} mobs")
         record = {
             **header,
             "run": {"id": run.id, "block": run.block},
