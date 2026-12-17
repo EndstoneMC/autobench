@@ -74,7 +74,7 @@ def write_properties(path: Path, values: Mapping[str, Any]) -> None:
     """Set `values` in a `.properties` file, in place where the key exists, appended where not."""
     pending = {key: str(value).lower() if isinstance(value, bool) else str(value) for key, value in values.items()}
     lines = []
-    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+    for line in path.read_text(encoding="utf-8").splitlines():
         key = line.partition("=")[0]
         lines.append(f"{key}={pending.pop(key)}" if key in pending else line)
     lines += [f"{key}={value}" for key, value in pending.items()]
