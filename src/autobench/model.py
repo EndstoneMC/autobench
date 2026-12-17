@@ -15,7 +15,6 @@ class Until(StrEnum):
 
 
 class Layout(StrEnum):
-    SPREAD = "spread"
     CLUSTER = "cluster"
 
 
