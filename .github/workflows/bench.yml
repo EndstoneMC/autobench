@@ -1,0 +1,61 @@
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: The experiment to run, in one cell per scenario.
+        required: true
+        default: endstone-vs-bds
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: 1
+    outputs:
+      scenarios: ${{ steps.scenarios.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run autobench resolve ${{ inputs.experiment }} --machine github-linux
+      - id: scenarios
+        run: echo "list=$(uv run autobench scenarios ${{ inputs.experiment }})" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: autobench-lock
+          path: autobench.lock
+
+  cell:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.resolve.outputs.scenarios) }}
+    uses: ./.github/workflows/cell.yml
+    with:
+      experiment: ${{ inputs.experiment }}
+      scenario: ${{ matrix.scenario }}
+
+  compare:
+    needs: cell
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: autobench-${{ inputs.experiment }}-*
+          merge-multiple: true
+      - shell: bash
+        run: uv run autobench compare results/*/ | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: autobench-report
+          path: results/${{ inputs.experiment }}.*

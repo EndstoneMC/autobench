@@ -1,0 +1,116 @@
+name: cell
+
+on:
+  workflow_call:
+    inputs:
+      experiment:
+        type: string
+        required: true
+      scenario:
+        description: The cell's one scenario; every scenario of the experiment when empty.
+        type: string
+        default: ""
+      flag-only:
+        description: Keep the caller green whatever the cell shows.
+        type: boolean
+        default: false
+
+# Each attempt takes a fresh runner and ends within seconds unless it has the machine file's CPU model.
+jobs:
+  attempt-1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: &outputs
+      rejected: ${{ steps.cpu.outcome == 'failure' }}
+    env: &env
+      UV_LOCKED: 1
+      PYTHONUNBUFFERED: 1
+    steps: &steps
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - id: cpu
+        continue-on-error: ${{ github.job != 'attempt-8' }}
+        run: uv run autobench cpu --machine github-linux
+      - if: steps.cpu.outcome == 'success'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: autobench-lock
+      - if: steps.cpu.outcome == 'success'
+        uses: ./.github/actions/cell
+        with:
+          experiment: ${{ inputs.experiment }}
+          scenario: ${{ inputs.scenario }}
+
+  attempt-2:
+    needs: attempt-1
+    if: needs.attempt-1.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-3:
+    needs: attempt-2
+    if: needs.attempt-2.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-4:
+    needs: attempt-3
+    if: needs.attempt-3.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-5:
+    needs: attempt-4
+    if: needs.attempt-4.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-6:
+    needs: attempt-5
+    if: needs.attempt-5.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-7:
+    needs: attempt-6
+    if: needs.attempt-6.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-8:
+    needs: attempt-7
+    if: needs.attempt-7.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
