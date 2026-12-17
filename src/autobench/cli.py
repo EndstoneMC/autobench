@@ -16,7 +16,7 @@ from autobench import metrics
 from autobench.bot import fleet
 from autobench.model import Arm, Experiment, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.sampler import UNIT, Sample, Thread, named, sample, threads
+from autobench.sampler import Sample, Thread, named, sample, threads
 from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
 
 LOCK_FILE = Path("autobench.lock")
@@ -39,10 +39,10 @@ def summary(server: Server, start: Sample, end: Sample, log: Path) -> str:
         f"{len(window)} ticks in {(end.ms - start.ms) / 1000:.1f} s",
         f"TPS p5 {metrics.percentile(metrics.tps(window), 5):.1f}",
         f"MSPT p50 {metrics.percentile(periods, 50):.0f} p99 {metrics.percentile(periods, 99):.0f} max {max(periods)}",
-        f"process {metrics.cost(start.process, end.process, window):.2f} {UNIT}/tick",
+        f"process {metrics.cost(start.process, end.process, window):.2f} ms/tick",
     ]
     if server.tick_thread:
-        lines.append(f"{server.tick_thread} {metrics.cost(start.thread, end.thread, window):.2f} {UNIT}/tick")
+        lines.append(f"{server.tick_thread} {metrics.cost(start.thread, end.thread, window):.2f} ms/tick")
     return ", ".join(lines)
 
 
