@@ -21,7 +21,9 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run autobench resolve ${{ inputs.experiment }} --machine github-linux
       - id: scenarios
-        run: echo "list=$(uv run autobench scenarios ${{ inputs.experiment }})" >> "$GITHUB_OUTPUT"
+        run: |
+          list=$(uv run autobench scenarios ${{ inputs.experiment }})
+          echo "list=$list" >> "$GITHUB_OUTPUT"
       - run: |
           for scenario in $(jq -r '.[]' <<< '${{ steps.scenarios.outputs.list }}'); do
             uv run autobench plan ${{ inputs.experiment }} --machine github-linux --scenario "$scenario"

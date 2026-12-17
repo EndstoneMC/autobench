@@ -18,14 +18,18 @@ runs:
     # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
     - id: downloads
       shell: bash
-      run: echo "files=$(uv run autobench downloads)" >> "$GITHUB_OUTPUT"
+      run: |
+        files=$(uv run autobench downloads)
+        echo "files=$files" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v6.1.0
       with:
         path: cache
         key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
     - id: world
       shell: bash
-      run: echo "key=$(uv run autobench world ${{ inputs.experiment }})" >> "$GITHUB_OUTPUT"
+      run: |
+        key=$(uv run autobench world ${{ inputs.experiment }})
+        echo "key=$key" >> "$GITHUB_OUTPUT"
     - if: steps.world.outputs.key
       uses: actions/cache@v6.1.0
       with:
