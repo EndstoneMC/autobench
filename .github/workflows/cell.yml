@@ -11,16 +11,16 @@ on:
         type: string
         default: ""
 
+env:
+  UV_LOCKED: 1
+  PYTHONUNBUFFERED: 1
+
 # Each attempt takes a fresh runner and ends within seconds unless it has the machine file's CPU model.
 jobs:
   attempt-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
     outputs: &outputs
       rejected: ${{ steps.cpu.outcome == 'failure' }}
-    env: &env
-      UV_LOCKED: 1
-      PYTHONUNBUFFERED: 1
     steps: &steps
       - uses: actions/checkout@v7
         with:
@@ -39,102 +39,14 @@ jobs:
         with:
           experiment: ${{ inputs.experiment }}
           scenario: ${{ inputs.scenario }}
-
-  attempt-2:
-    needs: attempt-1
-    if: needs.attempt-1.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-3:
-    needs: attempt-2
-    if: needs.attempt-2.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-4:
-    needs: attempt-3
-    if: needs.attempt-3.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-5:
-    needs: attempt-4
-    if: needs.attempt-4.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-6:
-    needs: attempt-5
-    if: needs.attempt-5.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-7:
-    needs: attempt-6
-    if: needs.attempt-6.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-8:
-    needs: attempt-7
-    if: needs.attempt-7.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-9:
-    needs: attempt-8
-    if: needs.attempt-8.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-10:
-    needs: attempt-9
-    if: needs.attempt-9.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-11:
-    needs: attempt-10
-    if: needs.attempt-10.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
-
-  attempt-12:
-    needs: attempt-11
-    if: needs.attempt-11.outputs.rejected == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs: *outputs
-    env: *env
-    steps: *steps
+  attempt-2: {needs: attempt-1, if: "needs.attempt-1.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-3: {needs: attempt-2, if: "needs.attempt-2.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-4: {needs: attempt-3, if: "needs.attempt-3.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-5: {needs: attempt-4, if: "needs.attempt-4.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-6: {needs: attempt-5, if: "needs.attempt-5.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-7: {needs: attempt-6, if: "needs.attempt-6.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-8: {needs: attempt-7, if: "needs.attempt-7.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-9: {needs: attempt-8, if: "needs.attempt-8.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-10: {needs: attempt-9, if: "needs.attempt-9.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-11: {needs: attempt-10, if: "needs.attempt-10.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
+  attempt-12: {needs: attempt-11, if: "needs.attempt-11.outputs.rejected == 'true'", runs-on: ubuntu-latest, outputs: *outputs, steps: *steps}
