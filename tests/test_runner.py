@@ -90,6 +90,16 @@ def test_fleet_faults_the_server_for_losses_and_resets_and_the_harness_for_rejec
     assert judge(faults) is Status.PASSED
 
 
+def test_a_bot_the_harness_lost_is_left_out_of_the_server_s_faults(tmp_path: Path) -> None:
+    health = {"event": "health", "bots": 3, "since": 10.0, "t": 15.0, "lag_p99_ms": 5.0}
+    violation = {"event": "lost", "bot": 1, "cause": "violation", "stage": "join"}
+    events = write_events(tmp_path / "e.jsonl.gz", *flown(0), *flown(2), violation, mobs(4), health)
+    _, faults = fleet.summary(events, 3, True, 2, LIMITS, (0.0, 100.0), Until.DURATION, 0.4)
+    assert faults[Status.FAILED] == []
+    assert faults[Status.INVALID] == ["1 bots sent a packet the server rejected"]
+    assert judge(faults) is Status.INVALID
+
+
 def test_fleet_judges_hovering_bots_by_their_views_alone(tmp_path: Path) -> None:
     ready = [{"event": "view", "bot": bot} for bot in range(2)]
     health = {"event": "health", "bots": 2, "since": 10.0, "t": 15.0, "lag_p99_ms": 5.0}

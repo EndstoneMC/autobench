@@ -160,13 +160,17 @@ def summary(
     health = [line for line in lines if line["event"] == "health" and line["since"] < end and line["t"] > begin]
     stats = [line for line in lines if line["event"] == "stats"]
     losses = [line for line in lines if line["event"] == "lost"]
+    # A bot the harness lost says nothing of the server, so the server is judged on the other bots.
+    harness_lost = {line["bot"] for line in losses if line["cause"] == BOT_FAULT}
+    lines = [line for line in lines if line.get("bot") not in harness_lost or line["event"] == "lost"]
+    judged = players - len(harness_lost)
     path = [distance for line in stats for distance in line["path"]]
     corrections = Counter(line["kind"] for line in lines if line["event"] == "correction")
     [placing] = [line for line in lines if line["event"] == "mobs"]
     result = {
         "flying": sum(line["event"] == "flight" for line in lines),
         "lost": Counter(f"{line['cause']}@{line['stage']}" for line in losses if line["cause"] != BOT_FAULT),
-        "rejected": sum(line["cause"] == BOT_FAULT for line in losses),
+        "rejected": len(harness_lost),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "placed": placing["placed"],
         "strays": placing["strays"],
@@ -181,10 +185,10 @@ def summary(
     failed = []
     if result["lost"]:
         failed.append(f"bots lost: {dict(result['lost'])}")
-    if result["ready"] < players:
-        failed.append(f"{players - result['ready']} of {players} views never ready")
-    if flies and result["flying"] < players:
-        failed.append(f"{players - result['flying']} of {players} bots never flew")
+    if result["ready"] < judged:
+        failed.append(f"{judged - result['ready']} of {judged} views never ready")
+    if flies and result["flying"] < judged:
+        failed.append(f"{judged - result['flying']} of {judged} bots never flew")
     if flies and result["tracked"] < result["flying"]:
         failed.append(f"{result['flying'] - result['tracked']} flying bots never had their view moved by the server")
     if result["path_max"] > PATH_BOUND_BLOCKS:
