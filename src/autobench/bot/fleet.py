@@ -3,6 +3,7 @@
 import asyncio
 import importlib
 import json
+import math
 import statistics
 import time
 import urllib.request
@@ -112,10 +113,15 @@ def fly(
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
     """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run.
 
-    Bot health is judged while every bot flies: the join wave's handshakes saturate the process by design.
+    Bot health is judged once every bot's view has been ready: joins and first view loads saturate the process.
     """
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
-    health = [line for line in lines if line["event"] == "health" and line["bots"] == players]
+    first_ready: dict[int, float] = {}
+    for line in lines:
+        if line["event"] == "view":
+            first_ready.setdefault(line["bot"], line["t"])
+    loaded = max(first_ready.values(), default=math.inf)
+    health = [line for line in lines if line["event"] == "health" and line["bots"] and line["since"] >= loaded]
     stats = [line for line in lines if line["event"] == "stats"]
     result = {
         "placed": sum(line["event"] == "flight" for line in lines),
