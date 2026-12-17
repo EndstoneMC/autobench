@@ -8,9 +8,9 @@ from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
-from autobench.compare import markdown, read_session, report
+from autobench.compare import markdown, report
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
-from autobench.plan import spreads, summary
+from autobench.plan import summary
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.runner import RESULTS, WORK, Session
 from autobench.servers import download_name
@@ -43,7 +43,6 @@ def command() -> None:
     plan = commands.add_parser("plan", help="the repeats an experiment's gates need and the longest its job can run")
     plan.add_argument("experiment")
     plan.add_argument("--machine", required=True)
-    plan.add_argument("sessions", nargs="*", type=Path, help="sessions whose spread replaces the machine's pilot")
     compare = commands.add_parser("compare", help="compare a run's sessions with their experiment's gates")
     compare.add_argument("sessions", nargs="+", type=Path)
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
@@ -77,8 +76,7 @@ def command() -> None:
     parameters["players"] = max(experiment.parameters.players)
     if args.command == "plan":
         machine = load_all(Machine.load, MACHINES)[args.machine]
-        measured = spreads(experiment, known, list(map(read_session, args.sessions))) if args.sessions else None
-        lines, faults = summary(experiment, scenarios, machine, parameters, measured)
+        lines, faults = summary(experiment, scenarios, machine, parameters)
         print("\n".join(lines))
         if faults:
             raise SystemExit("; ".join(faults))

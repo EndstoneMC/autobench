@@ -178,32 +178,22 @@ class Overhead:
 
 
 @dataclass(frozen=True)
-class Spread:
-    """The standard deviation of per-block log ratios, with its degrees of freedom."""
-
-    sd: float
-    df: int
-
-
-@dataclass(frozen=True)
 class Machine:
     """A runner class: the most players its bot process carries, the limits that judge a run, the longest a job may
-    run, in seconds, its measured overhead, and pilot spreads by scenario and metric."""
+    run, in seconds, its measured overhead, and pilot sds of log ratios by scenario and metric."""
 
     name: str
     max_players: int
     limits: Limits
     job_limit: float
     overhead: Overhead
-    pilot: Mapping[str, Mapping[str, Spread]] = field(default_factory=dict)
+    pilot: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["limits"] = Limits(**snake(fields["limits"]))
         fields["overhead"] = Overhead(**fields["overhead"])
-        pilot = fields.get("pilot", {})
-        fields["pilot"] = {name: {m: Spread(**s) for m, s in metrics.items()} for name, metrics in pilot.items()}
         return cls(name=path.stem, **fields)
 
 

@@ -1,7 +1,5 @@
 import math
-import statistics
 
-import numpy as np
 import pytest
 from scipy import stats
 
@@ -18,10 +16,9 @@ from autobench.model import (
     Parameters,
     Phase,
     Scenario,
-    Spread,
     Until,
 )
-from autobench.plan import SD_CONFIDENCE, cell_seconds, pooled, power, repeats, run_seconds, summary, upper
+from autobench.plan import cell_seconds, power, repeats, run_seconds, summary
 
 SIMULATED = 200_000
 EQUIVALENT = Gate("movement", "hold.cost.process", "b", at_least=0.9, at_most=1.1)
@@ -30,15 +27,12 @@ NOT_WORSE = Gate("movement", "hold.cost.process", "b", at_most=1.05)
 
 def simulated_power(gate: Gate, sd: float, n: int) -> float:
     """The share of simulated n-block experiments at a true ratio of 1 whose t interval lies within the gate."""
-    logs = np.random.default_rng(19990528).normal(0, sd, (SIMULATED, n))
+    logs = stats.norm.rvs(0, sd, (SIMULATED, n), random_state=19990528)
     half = stats.t.ppf((1 + LEVEL) / 2, n - 1) * logs.std(axis=1, ddof=1) / math.sqrt(n)
     mean = logs.mean(axis=1)
-    within = np.ones(SIMULATED, dtype=bool)
-    if gate.at_least is not None:
-        within &= mean - half >= math.log(gate.at_least)
-    if gate.at_most is not None:
-        within &= mean + half <= math.log(gate.at_most)
-    return within.mean()
+    low = math.log(gate.at_least) if gate.at_least else -math.inf
+    high = math.log(gate.at_most or math.inf)
+    return ((mean - half >= low) & (mean + half <= high)).mean()
 
 
 @pytest.mark.parametrize(("gate", "sd", "n"), [(NOT_WORSE, 0.04, 5), (NOT_WORSE, 0.02, 3), (EQUIVALENT, 0.05, 6)])
@@ -56,18 +50,6 @@ def test_power_refuses_a_gate_a_true_ratio_of_1_cannot_pass() -> None:
         power(Gate("movement", "hold.cost.process", "b", at_most=0.9), 0.05, 5)
 
 
-def test_pooled_spread_weights_each_sample_s_variance_by_its_degrees_of_freedom() -> None:
-    a, b = [0.1, 0.2, 0.4], [0.0, 0.3]
-    spread = pooled([a, b, [0.5]])
-    assert spread.df == 3
-    assert spread.sd == pytest.approx(math.sqrt((2 * statistics.variance(a) + statistics.variance(b)) / 3))
-
-
-def test_upper_is_the_chi_square_confidence_limit_of_the_sd() -> None:
-    sd = upper(Spread(0.05, 4))
-    assert stats.chi2.cdf(4 * 0.05**2 / sd**2, 4) == pytest.approx(1 - SD_CONFIDENCE)
-
-
 LOADS = (Phase("load", Until.VIEWS_READY, timeout=120), Phase("hold", Until.DURATION, measure=True))
 IDLE = Scenario("idle", "?", (), (Phase("hold", Until.DURATION, measure=True),), pregen=True)
 MOVEMENT = Scenario("movement", "?", (), LOADS, join=Join(timeout=60, y=160, rate=1))
@@ -82,7 +64,7 @@ def experiment(repeats: int, gates: tuple[Gate, ...] = ()) -> Experiment:
 
 def machine(job_limit: float) -> Machine:
     overhead = Overhead(job=20, world=30, run={"bds": 10, "endstone": 40})
-    pilot = {"movement": {"hold.cost.process": Spread(0.05, 12)}}
+    pilot = {"movement": {"hold.cost.process": 0.05}}
     return Machine("m", 20, Limits(0.7, 20), job_limit, overhead, pilot)
 
 
@@ -99,11 +81,11 @@ def test_a_cell_is_the_job_the_world_and_every_session_s_runs_with_a_warm_up_on_
 
 def test_summary_rejects_a_cell_over_the_job_limit_and_fewer_repeats_than_the_gates_need() -> None:
     gated = experiment(3, (EQUIVALENT,))
-    _, faults = summary(gated, [IDLE, MOVEMENT], machine(3600), PARAMETERS, None)
-    needed = repeats(EQUIVALENT, upper(Spread(0.05, 12)), 1)
+    _, faults = summary(gated, [IDLE, MOVEMENT], machine(3600), PARAMETERS)
+    needed = repeats(EQUIVALENT, 0.05, 1)
     assert faults == [
         f"movement hold.cost.process b needs {needed} repeats, the experiment runs 3",
         "the cell may run 1:05:23, over m's job limit 1:00:00",
     ]
-    _, faults = summary(experiment(needed, (EQUIVALENT,)), [IDLE], machine(21600), PARAMETERS, None)
+    _, faults = summary(experiment(needed, (EQUIVALENT,)), [IDLE], machine(21600), PARAMETERS)
     assert faults == []

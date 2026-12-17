@@ -1,8 +1,6 @@
 """Repeats from the t distribution, and the longest a CI cell can run."""
 
 import math
-import statistics
-from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Any
@@ -10,26 +8,12 @@ from typing import Any
 from scipy import stats
 
 from autobench.bot.fleet import PING_TIMEOUT
-from autobench.compare import LEVEL, Record, compare
-from autobench.model import Experiment, Gate, Machine, Scenario, Spread
+from autobench.compare import LEVEL
+from autobench.model import Experiment, Gate, Machine, Scenario
 from autobench.runner import PROBE_TIMEOUT
 from autobench.servers import STOP_TIMEOUT
 
 POWER = 0.8
-# Plan from this upper confidence limit of a measured sd, so an sd the measurement underestimates still meets POWER.
-SD_CONFIDENCE = 0.8
-
-
-def pooled(samples: Sequence[Sequence[float]]) -> Spread:
-    """The standard deviation within samples of log ratios, pooled over them."""
-    samples = [sample for sample in samples if len(sample) > 1]
-    df = sum(len(sample) - 1 for sample in samples)
-    return Spread(math.sqrt(sum((len(s) - 1) * statistics.variance(s) for s in samples) / df), df)
-
-
-def upper(spread: Spread) -> float:
-    """The SD_CONFIDENCE upper confidence limit of a measured standard deviation."""
-    return spread.sd * math.sqrt(spread.df / stats.chi2.ppf(1 - SD_CONFIDENCE, spread.df))
 
 
 def power(gate: Gate, sd: float, n: int) -> float:
@@ -77,18 +61,6 @@ def cell_seconds(
     return machine.overhead.job + world + sessions
 
 
-def spreads(
-    experiment: Experiment, scenarios: Mapping[str, Scenario], sessions: Sequence[Sequence[Record]]
-) -> dict[tuple[str, str, str], Spread]:
-    """Each arm's spread of log ratios to the baseline, pooled over sessions, by scenario, metric and arm."""
-    arms = [arm.name for arm in experiment.arms if arm.name != experiment.baseline]
-    samples: defaultdict[tuple[str, str, str], list[Sequence[float]]] = defaultdict(list)
-    for runs in sessions:
-        for c in compare(scenarios[runs[0]["scenario"]["name"]], runs, arms, experiment.baseline):
-            samples[c.scenario, c.metric, c.arm].append(c.logs)
-    return {key: pooled(logs) for key, logs in samples.items()}
-
-
 def clock(seconds: float) -> str:
     return str(timedelta(seconds=round(seconds)))
 
@@ -98,17 +70,15 @@ def summary(
     scenarios: Sequence[Scenario],
     machine: Machine,
     parameters: Mapping[str, Any],
-    measured: Mapping[tuple[str, str, str], Spread] | None,
 ) -> tuple[list[str], list[str]]:
-    """The plan's lines, and why it is rejected if it is: each gate's spread, from `measured` or else the machine's
-    pilot, with the repeats it needs, then each session's and the cell's longest wall time."""
+    """The plan's lines, and why it is rejected if it is: each gate's pilot sd with the repeats it needs, then each
+    session's and the cell's longest wall time."""
     lines, faults = [], []
     for gate in experiment.gates:
         key = gate.scenario, gate.metric, gate.arm
-        spread = measured[key] if measured is not None else machine.pilot[gate.scenario][gate.metric]
-        sd = upper(spread)
+        sd = machine.pilot[gate.scenario][gate.metric]
         n = repeats(gate, sd, len(experiment.gates))
-        lines.append(f"{' '.join(key)}: sd {spread.sd:.4f} on {spread.df} df, upper {sd:.4f}, {n} repeats")
+        lines.append(f"{' '.join(key)}: pilot sd {sd:.4f}, {n} repeats")
         if n > experiment.repeats:
             faults.append(f"{' '.join(key)} needs {n} repeats, the experiment runs {experiment.repeats}")
     for scenario in scenarios:

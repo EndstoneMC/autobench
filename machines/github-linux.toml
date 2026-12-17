@@ -13,10 +13,10 @@ job = 20
 world = 20
 run = { bds = 65, endstone = 65 }
 
-# Spread of per-block log ratios of two bds arms, by scenario and metric: the within-session sd of bds runs in the
+# The sd of per-block log ratios of two bds arms, by scenario and metric: the within-session sd of bds runs in the
 # six ci sessions before any A/A, times the square root of 2.
 [pilot.movement]
-"hold.cost.process" = { sd = 0.041, df = 12 }
+"hold.cost.process" = 0.041
 
 [pilot.join-pregen]
-"load.view-ready.p50" = { sd = 0.028, df = 6 }
+"load.view-ready.p50" = 0.028
