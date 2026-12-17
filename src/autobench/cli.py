@@ -18,8 +18,8 @@ LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
 RUNS = Path("runs")
 THREADS_SHOWN = 5
-# The probe prints a tick within a second.
-PROBE_TIMEOUT = 5
+# The level ticks within seconds of the ready line and the probe prints its ticks each second.
+PROBE_TIMEOUT = 15
 
 
 def summary(server: Server, samples: Sequence[Sample], log: Path) -> str:
@@ -47,6 +47,7 @@ def hold(
     """Run the server idle for `seconds`, then stop it; returns its CPU samples and CPU seconds per thread."""
     with Console(command, directory / "server", directory / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
+        console.wait("the first tick", lambda line: bool(metrics.ticks([line])), PROBE_TIMEOUT)
         root = psutil.Process(console.process.pid)
         before = threads(root)
         samples = sample(root, server.tick_thread, seconds)
