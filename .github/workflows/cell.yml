@@ -33,7 +33,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
       - uses: astral-sh/setup-uv@v10.4.2
       - id: cpu
-        continue-on-error: ${{ github.job != 'attempt-8' }}
+        continue-on-error: ${{ github.job != 'attempt-12' }}
         run: uv run autobench cpu --machine github-linux
       - if: steps.cpu.outcome == 'success'
         uses: actions/download-artifact@v8.0.2
@@ -108,6 +108,46 @@ jobs:
   attempt-8:
     needs: attempt-7
     if: needs.attempt-7.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-9:
+    needs: attempt-8
+    if: needs.attempt-8.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-10:
+    needs: attempt-9
+    if: needs.attempt-9.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-11:
+    needs: attempt-10
+    if: needs.attempt-10.outputs.rejected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    continue-on-error: ${{ inputs.flag-only }}
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  attempt-12:
+    needs: attempt-11
+    if: needs.attempt-11.outputs.rejected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     continue-on-error: ${{ inputs.flag-only }}
