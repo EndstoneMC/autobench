@@ -128,6 +128,7 @@ class Bot:
         self.inputs: deque[Sent] = deque(maxlen=REPLAY_TICKS)
         self.teleported_tick = 0
         self.flags: list[int] = []
+        self.last_input = b""
         self.requested: dict[tuple[int, int], int] = {}
         self.disconnect: Any = None
         self.counts: Counter[str] = Counter()
@@ -199,8 +200,10 @@ class Bot:
         self.send_input()
         await self.flush()
 
-    def send(self, packet: Any) -> None:
-        self.outbox.append((type(packet).ID, self.setup.codec.encode(packet)))
+    def send(self, packet: Any) -> bytes:
+        body = self.setup.codec.encode(packet)
+        self.outbox.append((type(packet).ID, body))
+        return body
 
     async def flush(self) -> None:
         if self.outbox:
@@ -218,7 +221,7 @@ class Bot:
         if accel := math.hypot(ax, az):
             self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
         move = bp.Vec2(x=0.0, y=accel / FLY_ACCELERATION)
-        self.send(
+        self.last_input = self.send(
             self.packets["PlayerAuthInputPacket"](
                 pos=bp.Vec3(x=self.body.x, y=self.y, z=self.body.z),
                 rot=self.rot,
@@ -407,7 +410,10 @@ class Bot:
         return [packet.pos.x - sent[0].x, packet.pos.y - sent[0].y, packet.pos.z - sent[0].z] if sent else None
 
     def on_PacketViolationWarningPacket(self, packet: Any) -> None:
-        raise Violation(f"{packet.violation_type!r} on {packet.violating_packet_id!r}: {packet.violation_context}")
+        raise Violation(
+            f"{packet.violation_type!r} on {packet.violating_packet_id!r}: {packet.violation_context};"
+            f" last input {self.last_input.hex()}"
+        )
 
     def on_DisconnectPacket(self, packet: Any) -> None:
         self.disconnect = packet
