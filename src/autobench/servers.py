@@ -174,7 +174,6 @@ class Console:
             start_new_session=True,
         )
         self.lines: queue.Queue[str | None] = queue.Queue()
-        self.watch: Callable[[str], None] | None = None
         self.reader = threading.Thread(target=self.read, args=(log,))
         self.reader.start()
 
@@ -192,8 +191,6 @@ class Console:
             for line in self.process.stdout:
                 f.write(line)
                 self.lines.put(line)
-                if self.watch:
-                    self.watch(line)
         self.lines.put(None)
 
     def wait(self, what: str, match: Callable[[str], bool], timeout: float) -> str:

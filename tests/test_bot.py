@@ -3,7 +3,7 @@ import math
 import pytest
 from bedrock_protocol import PacketCompressionAlgorithm
 
-from autobench.bot.flight import Body, Flight, look, yaw
+from autobench.bot.flight import Body, Flight, Sent, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
 from autobench.model import FlightPath
@@ -21,12 +21,27 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
     assert math.dist(flight.offset(period / 2), (0, 0)) == pytest.approx(2 * LOOP.radius)
 
 
-def test_body_steers_onto_the_loop_from_rest_and_stays_on_it() -> None:
+def flown(ticks: int, climb: int) -> list[Sent]:
+    """A body flown from rest: up for `climb` ticks, then along the loop."""
     flight = Flight.seeded(LOOP, SEED)
-    body = Body(0.0, 0.0)
-    for tick in range(1, 400):
-        body.step(*body.steer(*flight.offset(tick * 0.05)))
-    assert math.dist((body.x, body.z), flight.offset(399 * 0.05)) == pytest.approx(0, abs=1e-9)
+    body = Body(0.0, 0.0, 0.0)
+    sent = []
+    for tick in range(1, ticks):
+        ax, az = body.steer(*flight.offset(tick * 0.05))
+        body = body.step(ax, az, tick <= climb)
+        sent.append(Sent(tick, ax, az, tick <= climb, body))
+    return sent
+
+
+def test_body_steers_onto_the_loop_from_rest_and_stays_on_it() -> None:
+    body = flown(400, 0)[-1].body
+    assert math.dist((body.x, body.z), Flight.seeded(LOOP, SEED).offset(399 * 0.05)) == pytest.approx(0, abs=1e-9)
+
+
+def test_body_climbs_at_the_terminal_speed_and_coasts_to_a_stop() -> None:
+    sent = flown(200, 100)
+    assert sent[99].body.y - sent[98].body.y == pytest.approx(0.15 / (1 - 0.6))
+    assert sent[-1].body.y == pytest.approx(sent[99].body.y + sent[99].body.vy / (1 - 0.6))
 
 
 def test_yaw_faces_the_step_and_look_points_along_it() -> None:
