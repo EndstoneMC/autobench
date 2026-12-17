@@ -47,8 +47,8 @@ jobs:
       scenario: ${{ matrix.scenario }}
 
   compare:
-    needs: cell
-    if: ${{ !cancelled() }}
+    needs: [resolve, cell]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

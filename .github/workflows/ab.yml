@@ -68,8 +68,8 @@ jobs:
       flag-only: true
 
   compare:
-    needs: cell
-    if: ${{ !cancelled() }}
+    needs: [resolve, cell]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
