@@ -160,11 +160,12 @@ class Server:
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
+        fields["settings"] = {name: snake(keys) for name, keys in fields.get("settings", {}).items()}
+        for keys in fields["settings"].values():
+            if unknown := keys.keys() - PARAMETERS:
+                raise ValueError(f"{path.name}: unknown parameters {sorted(unknown)}")
         if base := fields.pop("base", None):
             inherited = cls.load(path.with_stem(base))
-            fields["settings"] = merge(inherited.settings, fields.get("settings", {}))
+            fields["settings"] = merge(inherited.settings, fields["settings"])
             fields["config"] = merge(inherited.config, fields.get("config", {}))
-        for keys in fields.get("settings", {}).values():
-            if unknown := snake(keys).keys() - PARAMETERS:
-                raise ValueError(f"{path.name}: unknown parameters {sorted(unknown)}")
         return cls(name=path.stem, **fields)

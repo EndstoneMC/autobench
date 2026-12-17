@@ -9,7 +9,7 @@ ROOT = Path(__file__).parent.parent
 
 def test_configure_sets_properties_in_place_and_writes_toml_files(tmp_path: Path) -> None:
     (tmp_path / "server.properties").write_text("# comment=x\ngamemode=survival\nview-distance=32\n")
-    configure(Server.load(ROOT / "servers" / "endstone.toml"), {"players": 20, "view-distance": 6, "seed": 1}, tmp_path)
+    configure(Server.load(ROOT / "servers" / "endstone.toml"), {"players": 20, "view_distance": 6, "seed": 1}, tmp_path)
     properties = (tmp_path / "server.properties").read_text().splitlines()
     assert properties[:3] == ["# comment=x", "gamemode=creative", "view-distance=6"]
     assert {"online-mode=false", "enable-lan-visibility=true", "max-players=20", "level-seed=1"} <= set(properties)

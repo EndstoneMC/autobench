@@ -17,7 +17,7 @@ RUNS = Path("runs")
 
 def boot_arms(experiment: Experiment, servers: Mapping[str, Server]) -> None:
     """Boot each arm's server at the first level of every parameter, wait until it accepts players and stop it."""
-    parameters = {name.replace("_", "-"): levels[0] for name, levels in asdict(experiment.parameters).items()}
+    parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     packages = read_lock(LOCK_FILE)
     session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for arm in experiment.arms:
