@@ -18,6 +18,7 @@ from autobench.bot.flight import Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
 from autobench.bot.view import View
+from autobench.model import Join
 
 TICK_SECONDS = 0.05
 EYE_HEIGHT = 1.62
@@ -40,6 +41,7 @@ class Stage(StrEnum):
     LOGIN = "login"
     SPAWN = "spawn"
     PLACE = "place"
+    HOVER = "hover"
     FLY = "fly"
 
 
@@ -66,14 +68,14 @@ class Setup:
     version: str
     seed: int
     view_distance: int
-    join_timeout: float
+    join: Join
     load_timeout: float
     emit: Emit
     lags: list[float]
 
 
 class Bot:
-    def __init__(self, index: int, setup: Setup, flight: Flight) -> None:
+    def __init__(self, index: int, setup: Setup, flight: Flight | None) -> None:
         self.index = index
         self.setup = setup
         self.packets = {packet.__name__: packet for packet in setup.codec.packets.values()}
@@ -132,7 +134,7 @@ class Bot:
         self.live = True
         self.reach(Stage.START)
         try:
-            async with asyncio.timeout(self.setup.join_timeout) as self.deadline:
+            async with asyncio.timeout(self.setup.join.timeout) as self.deadline:
                 self.connection = await nethernet.connect(
                     f"http://{self.setup.target}", identity_signer=self.login.signer()
                 )
@@ -143,7 +145,7 @@ class Bot:
                     self.tasks.create_task(self.receive())
                 self.closed(None)
         except* TimeoutError:
-            if not (self.stage is Stage.FLY and self.deadline.expired()):
+            if not (self.stage in (Stage.HOVER, Stage.FLY) and self.deadline.expired()):
                 self.lose("timeout")
         except* nethernet.ConnectionFailed as failed:
             self.lose("connect", failed.exceptions[0].error)
@@ -177,7 +179,7 @@ class Bot:
 
     async def tick_once(self) -> None:
         if self.stage is Stage.PLACE and self.view.ready and self.tick >= self.placed_tick + TELEPORT_HOLD_TICKS:
-            self.fly()
+            self.settle()
         self.send_input()
         await self.flush()
 
@@ -244,13 +246,16 @@ class Bot:
         path, self.path = self.path, []
         return {"bot": self.index, "since": since, **counts, "path": path, **self.view.take(now)}
 
-    def place(self) -> None:
-        """Teleport to the path's start above the spawn by the bot's own command, as an operator."""
+    def command(self, command: str) -> None:
+        """Run a command as this player, an operator."""
         origin = bp.CommandOriginData(type=bp.CommandOriginType.PLAYER, uuid=self.login.player_id)
-        command = f"/tp @s {self.pos.x:.3f} {self.flight.path.y:.3f} {self.pos.z:.3f}"
         self.send(
             self.packets["CommandRequestPacket"](command=command, origin=origin, version=bp.CurrentCmdVersion.LATEST)
         )
+
+    def place(self) -> None:
+        """Teleport to the placing height above the spawn."""
+        self.command(f"/tp @s {self.pos.x:.3f} {self.setup.join.y:.3f} {self.pos.z:.3f}")
 
     def placed(self) -> None:
         self.reach(Stage.PLACE)
@@ -258,11 +263,15 @@ class Bot:
         self.centre = self.pos
         self.report_ready(False)
 
-    def fly(self) -> None:
-        self.reach(Stage.FLY)
-        self.flying_tick = self.tick
+    def settle(self) -> None:
+        """Fly the bot's path or, without one, hover where it was placed."""
         self.deadline.reschedule(None)
         self.settled.set()
+        if self.flight is None:
+            self.reach(Stage.HOVER)
+            return
+        self.reach(Stage.FLY)
+        self.flying_tick = self.tick
         centre = [self.pos.x, self.pos.y, self.pos.z]
         self.setup.emit("flight", bot=self.index, tick=self.flying_tick, centre=centre, stages=self.stages)
 
@@ -368,7 +377,7 @@ class Bot:
 
     def report_ready(self, was_ready: bool) -> None:
         """Once placed, report each time the view becomes ready."""
-        if self.stage in (Stage.PLACE, Stage.FLY) and self.view.ready and not was_ready:
+        if self.stage in (Stage.PLACE, Stage.HOVER, Stage.FLY) and self.view.ready and not was_ready:
             self.setup.emit("stats", **self.stats())
             self.setup.emit("view", bot=self.index, area=len(self.view.area))
 
@@ -380,7 +389,7 @@ class Bot:
         placing = (
             self.stage is Stage.SPAWN
             and packet.reset_position == mode.TELEPORT
-            and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y
+            and round(packet.pos.y - EYE_HEIGHT) == self.setup.join.y
         )
         if not placing:
             deviation = self.deviation(packet, self.tick)

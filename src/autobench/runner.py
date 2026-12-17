@@ -88,11 +88,11 @@ def start(console: Console) -> None:
 
 
 def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tuple[float, dict[Until, float]]:
-    """Fly the players if the scenario joins any, else hold idle; returns its start and each realised phase's end."""
+    """Join the players if the scenario has any, else hold idle; returns its start and each realised phase's end."""
     start = time.time()
-    seconds = parameters["duration"]
-    if any(phase.until is Until.JOINED for phase in scenario.phases):
-        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario.phases, events)
+    seconds = parameters["duration"] if any(phase.until is Until.DURATION for phase in scenario.phases) else 0
+    if scenario.join:
+        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: ready + seconds}
     time.sleep(seconds)
     return start, {Until.DURATION: start + seconds}
@@ -208,7 +208,10 @@ class Session:
         if not faults[Status.CRASHED]:
             summaries["phases"] = {measured: summarise(ticks, samples, begin, end)}
             if events.exists():
-                summaries["bots"], bot_faults = fleet.summary(events, self.parameters["players"], self.machine.limits)
+                flies = self.scenario.path is not None
+                summaries["bots"], bot_faults = fleet.summary(
+                    events, self.parameters["players"], flies, self.machine.limits
+                )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
         record = {

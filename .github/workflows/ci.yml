@@ -19,7 +19,7 @@ jobs:
 
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 80
     env:
       UV_LOCKED: 1
       PYTHONUNBUFFERED: 1

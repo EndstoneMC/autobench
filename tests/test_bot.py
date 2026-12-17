@@ -10,7 +10,7 @@ from autobench.model import FlightPath
 
 SEED = 1
 
-LOOP = FlightPath(y=160, speed=8.0, radius=24.0)
+LOOP = FlightPath(speed=8.0, radius=24.0)
 
 
 def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:

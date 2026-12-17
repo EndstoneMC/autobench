@@ -14,7 +14,6 @@ SERVERS = Path("servers")
 
 
 class Until(StrEnum):
-    JOINED = "joined"
     VIEWS_READY = "views-ready"
     DURATION = "duration"
 
@@ -42,11 +41,19 @@ def load_all[T](load: Callable[[Path], T], directory: Path) -> dict[str, T]:
 
 @dataclass(frozen=True)
 class FlightPath:
-    """A loop at height `y`: `speed` in blocks per second, `radius` in blocks."""
+    """A loop: `speed` in blocks per second, `radius` in blocks."""
 
-    y: float
     speed: float
     radius: float
+
+
+@dataclass(frozen=True)
+class Join:
+    """How bots join: each within `timeout` seconds, placed at height `y`, `rate` per second or all at once."""
+
+    timeout: float
+    y: float
+    rate: float | None = None
 
 
 @dataclass(frozen=True)
@@ -54,32 +61,33 @@ class Phase:
     name: str
     until: Until
     timeout: float | None = None
-    rate: float | None = None
     measure: bool = False
-    path: FlightPath | None = None
 
     @classmethod
     def load(cls, table: Mapping[str, Any]) -> Self:
-        fields = snake(table) | {"until": Until(table["until"])}
-        if path := fields.get("path"):
-            fields["path"] = FlightPath(**snake(path))
-        return cls(**fields)
+        return cls(**snake(table) | {"until": Until(table["until"])})
 
 
 @dataclass(frozen=True)
 class Scenario:
-    """What the players do."""
+    """What the players do: how they join, the path they fly and the phases measured."""
 
     name: str
     question: str
     metrics: tuple[str, ...]
     phases: tuple[Phase, ...]
+    join: Join | None = None
+    path: FlightPath | None = None
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["metrics"] = tuple(fields["metrics"])
         fields["phases"] = tuple(map(Phase.load, fields["phases"]))
+        if join := fields.get("join"):
+            fields["join"] = Join(**join)
+        if flight := fields.get("path"):
+            fields["path"] = FlightPath(**flight)
         return cls(name=path.stem, **fields)
 
 

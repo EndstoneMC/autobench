@@ -1,6 +1,6 @@
 question = "How fast do N players get a ready view in a pregenerated world when all join at once?"
 metrics = ["load.view-ready", "load.cost", "load.period", "load.tps"]
+join = { timeout = 60, y = 160 }
 phases = [
-  { name = "join", until = "joined", timeout = 60 },
   { name = "load", until = "views-ready", timeout = 1800, measure = true },
 ]

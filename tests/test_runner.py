@@ -67,18 +67,29 @@ def flown(bot: int) -> list[dict]:
 def test_fleet_faults_the_server_for_losses_and_resets_and_the_harness_for_rejected_packets(tmp_path: Path) -> None:
     health = {"event": "health", "bots": 3, "share": 0.4, "lag_p99_ms": 5.0}
     healthy = write_events(tmp_path / "a.jsonl.gz", *flown(0), *flown(1), health)
-    result, faults = fleet.summary(healthy, 2, LIMITS)
+    result, faults = fleet.summary(healthy, 2, True, LIMITS)
     assert result["corrections_per_bot"] == 1
     assert judge(faults) is Status.PASSED
     lost = {"event": "lost", "bot": 1, "cause": "disconnect", "stage": "fly"}
     reset = {"event": "correction", "bot": 0, "kind": "reset"}
     server = write_events(tmp_path / "b.jsonl.gz", *flown(0), *flown(1), lost, reset, health)
-    _, faults = fleet.summary(server, 2, LIMITS)
+    _, faults = fleet.summary(server, 2, True, LIMITS)
     assert judge(faults) is Status.FAILED
     assert len(faults[Status.FAILED]) == 2
     violation = {"event": "lost", "bot": 1, "cause": "violation", "stage": "fly"}
     saturated = health | {"share": 0.9}
     harness = write_events(tmp_path / "c.jsonl.gz", *flown(0), violation, saturated)
-    _, faults = fleet.summary(harness, 2, LIMITS)
+    _, faults = fleet.summary(harness, 2, True, LIMITS)
     assert judge(faults) is Status.INVALID
     assert len(faults[Status.INVALID]) == 2
+
+
+def test_fleet_judges_hovering_bots_by_their_views_alone(tmp_path: Path) -> None:
+    ready = [{"event": "view", "bot": bot} for bot in range(2)]
+    hovering = write_events(
+        tmp_path / "a.jsonl.gz", *ready, {"event": "health", "bots": 2, "share": 0.4, "lag_p99_ms": 5.0}
+    )
+    _, faults = fleet.summary(hovering, 2, False, LIMITS)
+    assert judge(faults) is Status.PASSED
+    _, faults = fleet.summary(hovering, 3, False, LIMITS)
+    assert faults[Status.FAILED] == ["1 of 3 views never ready"]

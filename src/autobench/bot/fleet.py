@@ -7,7 +7,7 @@ import json
 import time
 import urllib.request
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -15,7 +15,7 @@ from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
-from autobench.model import FlightPath, Limits, Phase, Until
+from autobench.model import FlightPath, Limits, Scenario, Until
 from autobench.servers import poll
 from autobench.status import Faults, Status
 
@@ -74,20 +74,21 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     emit("health", bots=len(live), **health.take())
 
 
-async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> float:
-    """Start bots at `join_rate` per s or at once; once each flies or is lost, hold `seconds` from the time returned."""
-    bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
+async def fly_all(setup: Setup, players: int, path: FlightPath | None, seconds: float) -> float:
+    """Start bots at the join rate; once each has a ready view or is lost, hold `seconds` from the time returned."""
+    bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i) if path else None) for i in range(players)]
     health = Health(setup.lags)
     async with asyncio.TaskGroup() as tasks:
         stats = tasks.create_task(every(STATS_SECONDS, lambda: report(setup.emit, bots, health), setup.lags))
         async with asyncio.TaskGroup() as flights:
             for bot in bots:
                 flights.create_task(bot.run())
-                if join_rate:
-                    await asyncio.sleep(1 / join_rate)
+                if setup.join.rate:
+                    await asyncio.sleep(1 / setup.join.rate)
             for bot in bots:
                 await bot.settled.wait()
             hold = time.time()
+            await report(setup.emit, bots, health)
             setup.emit("hold", seconds=seconds)
             end = asyncio.get_running_loop().time() + seconds
             for bot in bots:
@@ -99,11 +100,9 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, 
     return hold
 
 
-def fly(target: str, parameters: Mapping[str, Any], phases: Sequence[Phase], events: Path) -> float:
-    """Fly the parameters' players against `target` through `phases`, for their duration from the time returned."""
-    [join] = [phase for phase in phases if phase.until is Until.JOINED]
-    [load] = [phase for phase in phases if phase.until is Until.VIEWS_READY]
-    [path] = [phase.path for phase in phases if phase.path]
+def fly(target: str, parameters: Mapping[str, Any], scenario: Scenario, seconds: float, events: Path) -> float:
+    """Join the parameters' players to `target` as `scenario` says; returns when every view was ready, then holds."""
+    [load] = [phase for phase in scenario.phases if phase.until is Until.VIEWS_READY]
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with gzip.open(events, "wt", encoding="utf-8") as out:
@@ -113,16 +112,19 @@ def fly(target: str, parameters: Mapping[str, Any], phases: Sequence[Phase], eve
             answer["version"],
             parameters["seed"],
             parameters["view_distance"],
-            join.timeout,
+            scenario.join,
             load.timeout,
             emitter(out),
             [],
         )
-        return asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"], join.rate))
+        return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds))
 
 
-def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], Faults]:
-    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and its faults."""
+def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[dict[str, Any], Faults]:
+    """Flying bots, losses, ready views, path tracking, corrections and bot health over a run; and its faults.
+
+    Flight and path tracking judge a run only when its bots `flies`.
+    """
     with gzip.open(events, "rt", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
@@ -144,13 +146,13 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
     failed = []
-    if result["flying"] < players:
-        failed.append(f"{players - result['flying']} of {players} bots never flew")
     if result["lost"]:
         failed.append(f"bots lost: {dict(result['lost'])}")
     if result["ready"] < players:
         failed.append(f"{players - result['ready']} of {players} views never ready")
-    if result["tracked"] < result["flying"]:
+    if flies and result["flying"] < players:
+        failed.append(f"{players - result['flying']} of {players} bots never flew")
+    if flies and result["tracked"] < result["flying"]:
         failed.append(f"{result['flying'] - result['tracked']} flying bots never had their view moved by the server")
     if result["path_max"] > PATH_BOUND_BLOCKS:
         failed.append(f"server {result['path_max']:.1f} blocks off a bot's path, over {PATH_BOUND_BLOCKS}")

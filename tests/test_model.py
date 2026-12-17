@@ -24,7 +24,9 @@ def test_experiment_reads_kebab_keys_arms_and_typed_parameters() -> None:
     experiment = Experiment.load(ROOT / "experiments" / "endstone-vs-bds.toml")
     assert experiment.arms[0] == Arm("bds", "bds", pinned_by="endstone")
     assert experiment.parameters.layout == (Layout.CLUSTER,)
-    assert Scenario.load(ROOT / "scenarios" / "join.toml").phases[1].until is Until.VIEWS_READY
+    join = Scenario.load(ROOT / "scenarios" / "join.toml")
+    assert join.phases[0].until is Until.VIEWS_READY
+    assert join.path is None
 
 
 def test_unknown_parameter_is_rejected(tmp_path: Path) -> None:

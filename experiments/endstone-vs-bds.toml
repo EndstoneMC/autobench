@@ -1,5 +1,5 @@
 question = "What does Endstone cost per tick compared with the BDS build it runs on?"
-scenarios = ["idle", "movement"]
+scenarios = ["idle", "movement", "join"]
 repeats = 3
 
 [parameters]
