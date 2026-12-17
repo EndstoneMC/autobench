@@ -8,6 +8,7 @@ import statistics
 import time
 import urllib.request
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -69,22 +70,22 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) 
     await report(setup.emit, bots, health)
 
 
-def fly(
-    target: str,
-    players: int,
-    seed: int,
-    view_distance: int,
-    path: FlightPath,
-    seconds: float,
-    join_timeout: float,
-    events: Path,
-) -> None:
-    """Fly `players` bots against `target` for `seconds`; events go to `events`."""
+def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join_timeout: float, events: Path) -> None:
+    """Fly the parameters' players against `target` for their duration; events go to `events`."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
-        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, emitter(out), [])
-        asyncio.run(fly_all(setup, players, path, seconds))
+        setup = Setup(
+            target,
+            codec,
+            answer["version"],
+            parameters["seed"],
+            parameters["view_distance"],
+            join_timeout,
+            emitter(out),
+            [],
+        )
+        asyncio.run(fly_all(setup, parameters["players"], path, parameters["duration"]))
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:

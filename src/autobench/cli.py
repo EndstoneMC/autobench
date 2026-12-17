@@ -141,16 +141,7 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
                 below = False
 
         console.watch = place
-        fleet.fly(
-            f"{LOOPBACK}:{SERVER_PORT}",
-            parameters["players"],
-            parameters["seed"],
-            parameters["view_distance"],
-            path,
-            parameters["duration"],
-            join.timeout,
-            events,
-        )
+        fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join.timeout, events)
         console.watch = None
         return events
 
