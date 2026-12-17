@@ -3,5 +3,5 @@ metrics = ["hold.cost", "hold.mspt", "hold.tps", "load.view-ready"]
 phases = [
   { name = "join", until = "joined", timeout = 60, rate = 1 },
   { name = "load", until = "views-ready", timeout = 600 },
-  { name = "hold", until = "duration", measure = true, path = { y = 160, radius = 24, speed = 8 } },
+  { name = "hold", until = "duration", measure = true, path = { y = 160, radius = 24, speed = 10.9 } },
 ]
