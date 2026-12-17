@@ -86,8 +86,8 @@ async def land(setup: Setup, bots: list[Bot]) -> None:
 
 
 async def fly_all(
-    setup: Setup, players: int, path: FlightPath | None, seconds: float, mark: Callable[[], float]
-) -> tuple[float, float]:
+    setup: Setup, players: int, path: FlightPath | None, seconds: float, mark: Callable[[], int]
+) -> tuple[int, int]:
     """Start bots at the join rate; once each has a ready view or is lost, hold `seconds`; returns both ends' marks."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i) if path else None) for i in range(players)]
     health = Health(setup.lags)
@@ -120,8 +120,8 @@ def fly(
     scenario: Scenario,
     seconds: float,
     events: Path,
-    mark: Callable[[], float],
-) -> tuple[float, float]:
+    mark: Callable[[], int],
+) -> tuple[int, int]:
     """Join the parameters' players to `target` as `scenario` says, then hold; returns the `mark`s of both ends."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")

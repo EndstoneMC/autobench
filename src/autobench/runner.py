@@ -87,8 +87,8 @@ def start(console: Console) -> None:
 
 
 def act(
-    scenario: Scenario, parameters: Mapping[str, Any], events: Path, mark: Callable[[], float]
-) -> tuple[float, dict[Until, float]]:
+    scenario: Scenario, parameters: Mapping[str, Any], events: Path, mark: Callable[[], int]
+) -> tuple[int, dict[Until, int]]:
     """Join the players if the scenario has any, else hold idle; returns the `mark` of its start and phases' ends."""
     start = mark()
     seconds = parameters["duration"] if any(phase.until is Until.DURATION for phase in scenario.phases) else 0
@@ -99,11 +99,11 @@ def act(
     return start, {Until.DURATION: mark()}
 
 
-def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -> tuple[str, int, int]:
+def window(phases: Sequence[Phase], start: int, ends: Mapping[Until, int]) -> tuple[str, int, int]:
     """The measured phase's name and span in ms: from the end of the phase before it, or `start`, to its own end."""
     [index] = [index for index, phase in enumerate(phases) if phase.measure]
     begin = ends[phases[index - 1].until] if index else start
-    return phases[index].name, round(begin * MS_PER_S), round(ends[phases[index].until] * MS_PER_S)
+    return phases[index].name, begin, ends[phases[index].until]
 
 
 def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end: int) -> dict[str, Any]:
@@ -186,13 +186,13 @@ class Session:
             try:
                 start(console)
                 root = psutil.Process(console.process.pid)
-                cpu: dict[float, float] = {}
+                cpu: dict[int, float] = {}
                 with Sampler(root, named(root, server.tick_thread), samples) as sampler:
 
-                    def mark() -> float:
-                        at = sampler.mark().ms / MS_PER_S
-                        cpu[at] = time.process_time()
-                        return at
+                    def mark() -> int:
+                        ms = sampler.mark().ms
+                        cpu[ms] = time.process_time()
+                        return ms
 
                     ends = act(self.scenario, self.parameters, events, mark)
                 samples.sort()
@@ -214,7 +214,7 @@ class Session:
                 flies = self.scenario.path is not None
                 mobs = self.parameters["mobs_per_player"] if self.scenario.mob else 0
                 span = (begin / MS_PER_S, end / MS_PER_S)
-                share = (cpu[span[1]] - cpu[span[0]]) / (span[1] - span[0])
+                share = (cpu[end] - cpu[begin]) / (span[1] - span[0])
                 summaries["bots"], bot_faults = fleet.summary(
                     events, self.parameters["players"], flies, mobs, self.machine.limits, span, share
                 )
