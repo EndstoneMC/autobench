@@ -38,6 +38,8 @@ def test_framer_round_trips_compressed_and_plain_batches() -> None:
     framer.compress(0, 256)
     assert framer.decode(framer.encode(packets)) == packets
     assert framer.decode(framer.encode(packets[:1])) == packets[:1]
+    framer.compress(0xFFFF, 0)
+    assert framer.encode(packets)[0] == 0xFF
 
 
 def test_disc_is_the_circle_of_whole_chunks() -> None:

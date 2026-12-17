@@ -1,5 +1,6 @@
 """Game packet batches: varint length and id framing, raw-deflate compression after NetworkSettings."""
 
+import math
 import zlib
 from collections.abc import Iterable
 
@@ -34,14 +35,14 @@ def read_varint(buffer: bytes, offset: int) -> tuple[int, int]:
 class Framer:
     def __init__(self) -> None:
         self.compressed = False
-        self.threshold = 0
+        self.threshold: float = 0
 
     def compress(self, algorithm: int, threshold: int) -> None:
-        """Compress from now on, as NetworkSettings says; only zlib is spoken."""
-        if algorithm != PacketCompressionAlgorithm.ZLIB:
+        """Frame batches with a compression header from now on, as NetworkSettings says; zlib or none."""
+        if algorithm not in (PacketCompressionAlgorithm.ZLIB, PacketCompressionAlgorithm.NONE):
             raise ValueError(f"unsupported compression algorithm {algorithm}")
         self.compressed = True
-        self.threshold = threshold
+        self.threshold = threshold if algorithm == PacketCompressionAlgorithm.ZLIB else math.inf
 
     def encode(self, packets: Iterable[tuple[int, bytes]]) -> bytes:
         frames = []
