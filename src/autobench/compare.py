@@ -58,13 +58,9 @@ def flatten(table: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str, f
             yield f"{prefix}{key}", value
 
 
-def measures(run: Record, metrics: Sequence[str]) -> dict[str, float]:
+def measures(run: Record, scenario: Scenario) -> dict[str, float]:
     """A run's numbers under the scenario's metrics, by dotted path from the phase."""
-    return {
-        path: value
-        for path, value in flatten(run["phases"])
-        if any(path == metric or path.startswith(f"{metric}.") for metric in metrics)
-    }
+    return {path: value for path, value in flatten(run["phases"]) if scenario.lists(path)}
 
 
 def blocks(runs: Sequence[Record]) -> list[dict[str, Record]]:
@@ -81,7 +77,7 @@ def compare(scenario: Scenario, runs: Sequence[Record], arms: Sequence[str], bas
     kept = [block for block in blocks(runs) if all(run["status"] != Status.INVALID for run in block.values())]
     for arm in arms:
         pairs = [
-            (measures(block[arm], scenario.metrics), measures(block[baseline], scenario.metrics))
+            (measures(block[arm], scenario), measures(block[baseline], scenario))
             for block in kept
             if all(block.get(name, {}).get("status") == Status.PASSED for name in (arm, baseline))
         ]

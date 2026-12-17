@@ -43,3 +43,22 @@ def test_server_inherits_its_base_file_by_file() -> None:
     assert endstone.config["endstone.toml"]["settings"]["connection-throttle"] == 0
     assert endstone.settings["server.properties"]["view_distance"] == "view-distance"
     assert endstone.tick_thread == "MC_SERVER"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('baseline = "bds-a"', 'baseline = "bds"'),
+        ('scenario = "movement"', 'scenario = "idle"'),
+        ('metric = "hold.cost.process"', 'metric = "hold.costs"'),
+        ('arm = "bds-b"', 'arm = "bds-a"'),
+        ("repeats = 6", "repeats = 1"),
+    ],
+)
+def test_an_experiment_must_gate_its_own_arms_scenarios_and_metrics(tmp_path: Path, old: str, new: str) -> None:
+    (tmp_path / "experiments").mkdir()
+    (tmp_path / "scenarios").symlink_to(ROOT / "scenarios")
+    path = tmp_path / "experiments" / "aa.toml"
+    path.write_text((ROOT / "experiments" / "bds-vs-bds.toml").read_text().replace(old, new, 1))
+    with pytest.raises(ValueError, match=r"aa\.toml"):
+        Experiment.load(path)

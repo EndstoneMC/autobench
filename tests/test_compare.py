@@ -15,7 +15,7 @@ def run(block: int | None, arm: str, status: str, cost: float) -> dict:
 
 
 def test_measures_takes_the_scenario_s_metrics_and_skips_what_the_server_does_not_report() -> None:
-    assert measures(run(1, "a", "passed", 2.0), SCENARIO.metrics) == {"hold.cost.process": 2.0}
+    assert measures(run(1, "a", "passed", 2.0), SCENARIO) == {"hold.cost.process": 2.0}
 
 
 def test_compare_pairs_passed_arms_within_blocks_and_leaves_out_blocks_with_an_invalid_run() -> None:

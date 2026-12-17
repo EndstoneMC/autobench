@@ -103,6 +103,10 @@ class Scenario:
         """The seconds the scenario holds after loading: `duration` if a phase lasts it, else none."""
         return duration if any(phase.until is Until.DURATION for phase in self.phases) else 0
 
+    def lists(self, metric: str) -> bool:
+        """Whether `metric` is one of the scenario's metrics or under one."""
+        return any(metric == listed or metric.startswith(f"{listed}.") for listed in self.metrics)
+
     @property
     def loading(self) -> Phase:
         """The phase that ends once every view is ready."""
@@ -162,6 +166,16 @@ class Experiment:
         fields["scenarios"] = tuple(fields["scenarios"])
         fields["arms"] = tuple(Arm(name=name, **snake(arm)) for name, arm in fields["arms"].items())
         fields["gates"] = tuple(Gate(**snake(gate)) for gate in fields.get("gates", ()))
+        arms = {arm.name for arm in fields["arms"]}
+        if fields["baseline"] not in arms:
+            raise ValueError(f"{path.name}: the baseline {fields['baseline']} is not an arm")
+        if fields["gates"] and fields["repeats"] < 2:
+            raise ValueError(f"{path.name}: a gate's interval needs 2 repeats or more")
+        for gate in fields["gates"]:
+            scenario = path.parents[1] / SCENARIOS / f"{gate.scenario}.toml"
+            known = gate.scenario in fields["scenarios"] and Scenario.load(scenario).lists(gate.metric)
+            if not known or gate.arm not in arms - {fields["baseline"]}:
+                raise ValueError(f"{path.name}: {gate} names no arm, scenario or metric of the experiment")
         levels = {name: tuple(values) for name, values in snake(fields["parameters"]).items()}
         fields["parameters"] = Parameters(**levels | {"layout": tuple(map(Layout, levels["layout"]))})
         return cls(name=path.stem, **fields)
