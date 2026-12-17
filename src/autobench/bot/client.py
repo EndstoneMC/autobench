@@ -175,6 +175,8 @@ class Bot:
         except* nethernet.ConnectionClosed as closed:
             self.closed(closed.exceptions[0].error)
         finally:
+            if self.view is not None:
+                self.setup.emit("stats", **self.stats())
             self.live = False
             if self.connection is not None:
                 await self.connection.close()
