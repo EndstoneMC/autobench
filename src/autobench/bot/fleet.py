@@ -82,7 +82,9 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) 
     async with asyncio.TaskGroup() as tasks:
         watch = tasks.create_task(health.watch())
         stats = tasks.create_task(every(STATS_SECONDS, report, setup.emit, bots, health))
-        await asyncio.gather(*(bot.run(end) for bot in bots))
+        async with asyncio.TaskGroup() as flights:
+            for bot in bots:
+                flights.create_task(bot.run(end))
         watch.cancel()
         stats.cancel()
     report(setup.emit, bots, health)
@@ -102,7 +104,7 @@ def fly(
     """Fly `players` bots against `target` for `seconds`, calling `spawned` per bot; events go to `events`."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
-    with events.open("w", encoding="utf-8") as out:
+    with events.open("w", encoding="utf-8", buffering=1) as out:
         setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out), spawned)
         asyncio.run(fly_all(setup, players, path, seconds))
 
