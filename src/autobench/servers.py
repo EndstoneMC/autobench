@@ -1,6 +1,7 @@
 """Server kinds: install, configure, launch, console and stop."""
 
 import hashlib
+import json
 import os
 import platform
 import queue
@@ -26,6 +27,7 @@ BDS_EXECUTABLE = {Platform.LINUX: "bedrock_server", Platform.WINDOWS: "bedrock_s
 VENV_SCRIPTS = {Platform.LINUX: "bin", Platform.WINDOWS: "Scripts"}[PLATFORM]
 # The BDS download host refuses urllib's own User-Agent.
 USER_AGENT = "autobench"
+PACK = Path("pack/autobench")
 READY_LINE = "Server started."
 READY_TIMEOUT = 300
 STOP_TIMEOUT = 60
@@ -81,6 +83,11 @@ def write_properties(path: Path, values: Mapping[str, Any]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def read_properties(path: Path) -> dict[str, str]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
 def write_toml(path: Path, values: Mapping[str, Any]) -> None:
     path.write_text(tomli_w.dumps(values), encoding="utf-8")
 
@@ -97,6 +104,16 @@ def configure(server: Server, parameters: Mapping[str, Any], directory: Path) ->
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         WRITERS[path.suffix](path, values)
+
+
+def install_pack(pack: Path, directory: Path) -> None:
+    """Load the behaviour pack into the world the server creates in `directory`."""
+    header = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))["header"]
+    shutil.copytree(pack, directory / "behavior_packs" / pack.name)
+    world = directory / "worlds" / read_properties(directory / "server.properties")["level-name"]
+    world.mkdir(parents=True)
+    packs = [{"pack_id": header["uuid"], "version": header["version"]}]
+    (world / "world_behavior_packs.json").write_text(json.dumps(packs), encoding="utf-8")
 
 
 def install_endstone(arm: Arm, lock: Sequence[Package], cache: Path, directory: Path) -> list[str]:
@@ -131,6 +148,7 @@ def install(
     directory.mkdir(parents=True)
     command = KINDS[server.name](arm, lock, cache, directory)
     configure(server, parameters, directory / "server")
+    install_pack(PACK, directory / "server")
     return command
 
 
@@ -195,10 +213,3 @@ class Console:
         """Stop the server by its `stop` command; returns its exit code."""
         self.send("stop")
         return self.process.wait(STOP_TIMEOUT)
-
-
-def boot(command: Sequence[str], directory: Path) -> int:
-    """Launch a server, wait until it accepts players and stop it; returns its exit code."""
-    with Console(command, directory / "server", directory / "server.log") as console:
-        console.wait_for(READY_LINE, READY_TIMEOUT)
-        return console.stop()
