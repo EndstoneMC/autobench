@@ -36,6 +36,7 @@ def test_unknown_parameter_is_rejected(tmp_path: Path) -> None:
 
 def test_server_inherits_its_base_file_by_file() -> None:
     endstone = Server.load(ROOT / "servers" / "endstone.toml")
+    assert endstone.base == "bds"
     assert endstone.config["server.properties"]["gamemode"] == "creative"
     assert endstone.config["endstone.toml"]["settings"]["connection-throttle"] == 0
     assert endstone.settings["server.properties"]["view_distance"] == "view-distance"

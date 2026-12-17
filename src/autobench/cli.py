@@ -4,17 +4,13 @@ import argparse
 from dataclasses import asdict
 from pathlib import Path
 
-from autobench.model import Experiment, Machine, Scenario, Server, load_all
+from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.runner import Session, provenance
+from autobench.runner import Session
 from autobench.servers import download_name
 from autobench.status import Status
 
 LOCK_FILE = Path("autobench.lock")
-EXPERIMENTS = Path("experiments")
-SCENARIOS = Path("scenarios")
-MACHINES = Path("machines")
-SERVERS = Path("servers")
 # Faults of the code under test; an invalid run is reported but says nothing about the code.
 RED = {Status.FAILED, Status.CRASHED}
 
@@ -46,11 +42,6 @@ def main() -> None:
     packages = read_lock(LOCK_FILE)
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
-    files = (
-        EXPERIMENTS / f"{args.experiment}.toml",
-        SCENARIOS / f"{args.scenario}.toml",
-        MACHINES / f"{args.machine}.toml",
-    )
-    session = Session(experiment, scenario, machine, servers, packages, parameters, provenance(*files, packages))
+    session = Session(experiment, scenario, machine, servers, packages, parameters)
     if red := [status for status in session.run() if status in RED]:
         raise SystemExit(f"{len(red)} runs failed or crashed")

@@ -23,10 +23,10 @@ import psutil
 from autobench import metrics
 from autobench.bot import fleet
 from autobench.metrics import Tick
-from autobench.model import Arm, Experiment, Machine, Scenario, Server, Until
-from autobench.resolve import Package, entry
+from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Arm, Experiment, Machine, Scenario, Server, Until
+from autobench.resolve import Package, checkout, entry, runtime
 from autobench.sampler import Sample, Sampler, named
-from autobench.servers import READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
+from autobench.servers import PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
 from autobench.status import Faults, Status, judge
 
 RESULTS = Path("results")
@@ -114,19 +114,24 @@ def write_csv(path: Path, header: Sequence[str], rows: Iterable[Sequence[Any]]) 
         writer.writerows(rows)
 
 
-def digest(path: Path) -> dict[str, str]:
-    return {"name": path.stem, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def provenance(experiment: Path, scenario: Path, machine: Path, lock: Sequence[Package]) -> dict[str, Any]:
-    """The config files a session runs by their hashes, the host's CPU and kernel, and the locked versions."""
-    cpu = re.search(r"^model name\s*: (.*)$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)[1]
-    return {
-        "experiment": digest(experiment),
-        "scenario": digest(scenario),
-        "machine": digest(machine) | {"cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release()},
-        "lock": list(map(entry, lock)),
-    }
+def digest(directory: Path, name: str) -> dict[str, str]:
+    return {"name": name, "sha256": sha256(directory / f"{name}.toml")}
+
+
+def tree_digest(directory: Path) -> str:
+    """The sha256 of `sha256sum`'s listing of every file under `directory`, by sorted relative path."""
+    files = sorted(path for path in directory.rglob("*") if path.is_file())
+    listing = "".join(f"{sha256(path)}  {path.relative_to(directory).as_posix()}\n" for path in files)
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def lineage(server: Server, servers: Mapping[str, Server]) -> list[str]:
+    """A server's name and the names of the files it is based on."""
+    return [server.name, *(lineage(servers[server.base], servers) if server.base else [])]
 
 
 @dataclass(frozen=True)
@@ -137,9 +142,24 @@ class Session:
     servers: Mapping[str, Server]
     lock: Sequence[Package]
     parameters: Mapping[str, Any]
-    provenance: Mapping[str, Any]
 
-    def execute(self, run: Run, directory: Path, work: Path) -> dict[str, Any]:
+    def provenance(self) -> dict[str, Any]:
+        """The config, server and pack files by their hashes, the host, and the versions of everything that runs."""
+        cpu = re.search(r"^model name\s*: (.*)$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)[1]
+        servers = {name for arm in self.experiment.arms for name in lineage(self.servers[arm.server], self.servers)}
+        return {
+            "experiment": digest(EXPERIMENTS, self.experiment.name),
+            "scenario": digest(SCENARIOS, self.scenario.name),
+            "machine": digest(MACHINES, self.machine.name)
+            | {"cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release()},
+            "servers": [digest(SERVERS, name) for name in sorted(servers)],
+            "pack": {"name": PACK.name, "sha256": tree_digest(PACK)},
+            "autobench": checkout(),
+            "lock": list(map(entry, self.lock)),
+            "runtime": list(map(entry, runtime())),
+        }
+
+    def execute(self, run: Run, directory: Path, work: Path, provenance: Mapping[str, Any]) -> dict[str, Any]:
         """Install, start, load and stop the run's server in `work`; judge the run and record it in `directory`."""
         directory.mkdir()
         server = self.servers[run.arm.server]
@@ -177,7 +197,7 @@ class Session:
                     faults[status] += reasons
         record = {
             "schema": SCHEMA,
-            **self.provenance,
+            **provenance,
             "run": {"id": run.id, "block": run.block},
             "order_seed": self.experiment.order_seed,
             "arm": asdict(run.arm),
@@ -194,9 +214,10 @@ class Session:
         name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{self.experiment.name}-{self.scenario.name}"
         results = RESULTS.absolute() / name
         results.mkdir(parents=True)
+        provenance = self.provenance()
         statuses = []
         for run in plan(self.experiment.arms, self.experiment.repeats, self.experiment.order_seed):
-            record = self.execute(run, results / run.id, WORK.absolute() / name / run.id)
+            record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, provenance)
             print(f"{run.id}: {record['status']} {json.dumps(record['reasons'])} {json.dumps(record.get('phases'))}")
             statuses.append(record["status"])
         return statuses

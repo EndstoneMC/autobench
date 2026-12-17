@@ -7,6 +7,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Self
 
+EXPERIMENTS = Path("experiments")
+SCENARIOS = Path("scenarios")
+MACHINES = Path("machines")
+SERVERS = Path("servers")
+
 
 class Until(StrEnum):
     JOINED = "joined"
@@ -157,7 +162,7 @@ def merge(base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
 def read_based(path: Path) -> dict[str, Any]:
     """A file's fields over those of its `base` file."""
     fields = read(path)
-    if base := fields.pop("base", None):
+    if base := fields.get("base"):
         return merge(read_based(path.with_stem(base)), fields)
     return fields
 
@@ -167,11 +172,12 @@ class Server:
     """How to install, configure and launch a server.
 
     `settings` maps parameters to the server's own keys, by file; `config` holds its fixed keys, by file.
-    `tick-thread` names the thread that runs the server's ticks.
+    `tick-thread` names the thread that runs the server's ticks; `base` names the server file this one is over.
     """
 
     name: str
     source: str
+    base: str | None = None
     tick_thread: str | None = None
     settings: Files = field(default_factory=dict)
     config: Files = field(default_factory=dict)
