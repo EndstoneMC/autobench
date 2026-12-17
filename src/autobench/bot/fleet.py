@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from collections import Counter
 from collections.abc import Callable
@@ -19,6 +20,8 @@ from autobench.model import FlightPath, Machine, Server
 
 # Any routable address: connecting a UDP socket sends nothing and picks the outbound interface.
 ROUTE_PROBE = ("192.0.2.1", 9)
+PING_TIMEOUT = 30
+PING_POLL_SECONDS = 1
 
 
 def outbound_address() -> str:
@@ -29,9 +32,13 @@ def outbound_address() -> str:
 
 
 def ping(target: str) -> dict[str, Any]:
-    """The server's `GET /v1/join` answer; refuses a protocol bedrock-protocol has no codec for."""
-    with urllib.request.urlopen(f"http://{target}/v1/join") as response:
-        answer = json.load(response)
+    """The server's `GET /v1/join` answer, empty until it publishes its status; refuses a protocol without a codec."""
+    deadline = time.monotonic() + PING_TIMEOUT
+    while not (body := urllib.request.urlopen(f"http://{target}/v1/join").read()):
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"{target} published no status in {PING_TIMEOUT} s")
+        time.sleep(PING_POLL_SECONDS)
+    answer = json.loads(body)
     if bp.ProtocolVersion.get(answer["protocol"]) is None:
         raise ValueError(f"no bedrock-protocol codec for protocol {answer['protocol']} ({answer['version']})")
     return answer

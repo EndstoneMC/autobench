@@ -217,6 +217,7 @@ class Bot:
             self.reach(Stage.PLAY)
             self.deadline.reschedule(self.end)
             emit("joined", bot=self.index, stages=self.stages, csg=self.view.csg)
+            self.report_ready(False)
         else:
             raise Refused(repr(packet.status))
 
