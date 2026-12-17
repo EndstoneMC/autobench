@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
-from typing import Any, TextIO
+from typing import Any, NamedTuple, TextIO
 
 import bedrock_protocol as bp
 import nethernet
@@ -25,6 +25,17 @@ EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # Inputs kept to replay after a correction, which names a tick about one round trip back.
 REPLAY_TICKS = 100
+
+
+class Sent(NamedTuple):
+    """One input as sent: its tick, acceleration and the position it claims."""
+
+    tick: int
+    ax: float
+    az: float
+    x: float
+    y: float
+    z: float
 
 
 class Refused(Exception):
@@ -101,7 +112,8 @@ class Bot:
         self.centre = (0.0, 0.0)
         self.placed_tick: int | None = None
         self.tick = 0
-        self.inputs: deque[tuple[int, float, float, float, float]] = deque(maxlen=REPLAY_TICKS)
+        self.inputs: deque[Sent] = deque(maxlen=REPLAY_TICKS)
+        self.teleported_tick = 0
         self.flags: list[int] = []
         self.requested: dict[tuple[int, int], int] = {}
         self.disconnect: Any = None
@@ -189,7 +201,7 @@ class Bot:
             dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
             ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
         self.body.step(ax, az)
-        self.inputs.append((self.tick, ax, az, self.body.x, self.body.z))
+        self.inputs.append(Sent(self.tick, ax, az, self.body.x, self.y, self.body.z))
         if accel := math.hypot(ax, az):
             self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
         move = bp.Vec2(x=0.0, y=accel / FLY_ACCELERATION)
@@ -339,27 +351,30 @@ class Bot:
         mode = bp.PlayerPositionModeComponent.PositionMode
         if packet.player_id != self.runtime_id or packet.reset_position not in (mode.TELEPORT, mode.RESPAWN):
             return
+        placing = (
+            self.stage is Stage.SPAWN
+            and packet.reset_position == mode.TELEPORT
+            and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y
+        )
+        if not placing:
+            self.counts["resets"] += 1
+            self.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=self.deviation(packet))
         self.flags.append(self.packets["PlayerAuthInputPacket"].InputData.HANDLED_TELEPORT)
         self.request_flight()
-        placing = self.stage is Stage.SPAWN and packet.reset_position == mode.TELEPORT
-        if placing and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y:
-            self.body = Body(packet.pos.x, packet.pos.z)
-            self.y = packet.pos.y
-            self.place()
-            return
-        self.counts["resets"] += 1
-        self.emit(
-            "correction",
-            bot=self.index,
-            kind="reset",
-            tick=self.tick,
-            deviation=self.deviation(self.tick - 1, packet.pos),
-        )
         self.body = Body(packet.pos.x, packet.pos.z)
         self.y = packet.pos.y
+        self.inputs.clear()
+        self.teleported_tick = self.tick
+        if placing:
+            self.place()
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
-        """Take the server's state at the corrected tick and replay the inputs sent since."""
+        """Take the server's state at the corrected tick and replay the inputs sent since.
+
+        A correction of a tick before the last teleport only repeats the teleport the bot has acknowledged.
+        """
+        if packet.tick < self.teleported_tick:
+            return
         self.counts["corrections"] += 1
         self.emit(
             "correction",
@@ -367,22 +382,21 @@ class Bot:
             kind="prediction",
             tick=packet.tick,
             behind=self.tick - packet.tick,
-            deviation=self.deviation(packet.tick, packet.pos),
+            deviation=self.deviation(packet, packet.tick),
             delta=vector(packet.pos_delta),
-            sent=[self.body.vx, 0.0, self.body.vz],
         )
         self.body = Body(packet.pos.x, packet.pos.z, packet.pos_delta.x, packet.pos_delta.z)
         self.y = packet.pos.y
-        replayed = deque(((t, ax, az, x, z) for t, ax, az, x, z in self.inputs if t <= packet.tick), REPLAY_TICKS)
-        for t, ax, az, _, _ in [entry for entry in self.inputs if entry[0] > packet.tick]:
-            self.body.step(ax, az)
-            replayed.append((t, ax, az, self.body.x, self.body.z))
+        replayed = deque((sent for sent in self.inputs if sent.tick <= packet.tick), REPLAY_TICKS)
+        for sent in [sent for sent in self.inputs if sent.tick > packet.tick]:
+            self.body.step(sent.ax, sent.az)
+            replayed.append(sent._replace(x=self.body.x, y=self.y, z=self.body.z))
         self.inputs = replayed
 
-    def deviation(self, tick: int, pos: bp.Vec3) -> list[float] | None:
-        """The server's position minus the one sent at `tick`, if that input is still kept."""
-        sent = [(x, z) for t, _, _, x, z in self.inputs if t == tick]
-        return [pos.x - sent[0][0], pos.y - self.y, pos.z - sent[0][1]] if sent else None
+    def deviation(self, packet: Any, tick: int | None = None) -> list[float] | None:
+        """The server's position minus the one sent at `tick`, the latest by default, if that input is still kept."""
+        sent = [s for s in self.inputs if s.tick == tick] if tick is not None else list(self.inputs)[-1:]
+        return [packet.pos.x - sent[0].x, packet.pos.y - sent[0].y, packet.pos.z - sent[0].z] if sent else None
 
     def on_PacketViolationWarningPacket(self, packet: Any) -> None:
         raise RuntimeError(f"packet violation: {packet.violation_type!r} on packet {packet.violating_packet_id}")
