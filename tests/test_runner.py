@@ -59,7 +59,7 @@ def flown(bot: int) -> list[dict]:
     return [
         {"event": "flight", "bot": bot},
         {"event": "view", "bot": bot},
-        {"event": "stats", "bot": bot, "path": [1.0, 2.0]},
+        {"event": "stats", "bot": bot, "path": [1.0, 2.0], "summoned": [7, 8]},
         {"event": "correction", "bot": bot, "kind": "prediction"},
     ]
 
@@ -69,6 +69,7 @@ def test_fleet_faults_the_server_for_losses_and_resets_and_the_harness_for_rejec
     healthy = write_events(tmp_path / "a.jsonl.gz", *flown(0), *flown(1), health)
     result, faults = fleet.summary(healthy, 2, True, LIMITS)
     assert result["corrections_per_bot"] == 1
+    assert result["placed"] == 2
     assert judge(faults) is Status.PASSED
     lost = {"event": "lost", "bot": 1, "cause": "disconnect", "stage": "fly"}
     reset = {"event": "correction", "bot": 0, "kind": "reset"}

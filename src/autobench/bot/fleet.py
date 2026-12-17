@@ -116,6 +116,7 @@ def fly(target: str, parameters: Mapping[str, Any], scenario: Scenario, seconds:
             load.timeout,
             scenario.mob,
             parameters["mobs_per_player"],
+            scenario.gamerules,
             emitter(out),
             [],
         )
@@ -134,11 +135,13 @@ def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[di
     losses = [line for line in lines if line["event"] == "lost"]
     path = [distance for line in stats for distance in line["path"]]
     corrections = Counter(line["kind"] for line in lines if line["event"] == "correction")
+    placed = len({actor for line in stats for actor in line["summoned"]})
     result = {
         "flying": sum(line["event"] == "flight" for line in lines),
         "lost": Counter(f"{line['cause']}@{line['stage']}" for line in losses if line["cause"] != BOT_FAULT),
         "rejected": sum(line["cause"] == BOT_FAULT for line in losses),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
+        "placed": placed,
         "corrections_per_bot": corrections["prediction"] / players,
         "resets": corrections["reset"],
         "tracked": len({line["bot"] for line in stats if line["path"]}),

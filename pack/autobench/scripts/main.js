@@ -2,8 +2,6 @@ import { system, world } from "@minecraft/server";
 
 const CHUNK_BLOCKS = 16;
 const MARKER = "minecraft:stone";
-const FNV_OFFSET = 2166136261;
-const FNV_PRIME = 16777619;
 const PREGEN_AREA = "autobench:pregen";
 
 let first;
@@ -25,15 +23,6 @@ system.runInterval(() => {
   first = undefined;
   deltas = [];
 }, 1);
-
-function fnv(hash, text) {
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), FNV_PRIME) >>> 0;
-  return hash;
-}
-
-function hex(hash) {
-  return hash.toString(16).padStart(8, "0");
-}
 
 function spawnChunk() {
   const { x, z } = world.getDefaultSpawnLocation();
@@ -74,28 +63,6 @@ async function pregen({ radius }) {
   console.log("autobench pregen done");
 }
 
-const placed = [];
-
-// Spawns each mob on the topmost block at its (x, z) offset from the player.
-function place(player, { mob, at }) {
-  const { dimension } = player;
-  const [px, pz] = [Math.floor(player.location.x), Math.floor(player.location.z)];
-  for (const [dx, dz] of at) {
-    const [x, z] = [px + dx, pz + dz];
-    const y = dimension.getTopmostBlock({ x, z }).y + 1;
-    dimension.spawnEntity(mob, { x: x + 0.5, y, z: z + 0.5 });
-    placed.push(`${mob} ${x} ${y} ${z}`);
-  }
-}
-
-function census() {
-  console.log(`autobench census ${placed.length} ${hex(fnv(FNV_OFFSET, placed.sort().join(";")))}`);
-}
-
-const handlers = {
-  "autobench:pregen": ({ message }) => pregen(JSON.parse(message)),
-  "autobench:mobs": ({ sourceEntity, message }) => place(sourceEntity, JSON.parse(message)),
-  "autobench:census": census,
-};
-
-system.afterEvents.scriptEventReceive.subscribe((event) => handlers[event.id]?.(event));
+system.afterEvents.scriptEventReceive.subscribe(({ id, message }) => {
+  if (id === "autobench:pregen") pregen(JSON.parse(message));
+});

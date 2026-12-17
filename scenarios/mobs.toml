@@ -2,7 +2,7 @@ question = "What do mobs-per-player placed mobs cost per tick with N players fly
 metrics = ["hold.cost", "hold.period", "hold.tps", "hold.rss"]
 join = { timeout = 60, y = 160, rate = 1 }
 path = { radius = 24, speed = 8 }
-mob = "minecraft:cow"
+mob = "minecraft:chicken"
 gamerules = { domobspawning = false }
 phases = [
   { name = "load", until = "views-ready", timeout = 600 },

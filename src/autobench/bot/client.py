@@ -1,12 +1,11 @@
 """One flying bot: joins over NetherNet, flies its path at 20 Hz and accounts for its view."""
 
 import asyncio
-import json
 import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
@@ -26,7 +25,6 @@ EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
-MOBS_EVENT = "autobench:mobs"
 
 
 class Refused(Exception):
@@ -74,6 +72,7 @@ class Setup:
     load_timeout: float
     mob: str | None
     mobs: int
+    gamerules: Mapping[str, bool | int]
     emit: Emit
     lags: list[float]
 
@@ -109,6 +108,7 @@ class Bot:
         self.rot = bp.Vec2()
         self.centre = bp.Vec3()
         self.path: list[float] = []
+        self.summoned: list[int] = []
         self.placed_tick = 0
         self.flying_tick: int | None = None
         self.tick = 0
@@ -248,7 +248,8 @@ class Bot:
         since, self.since = self.since, now
         counts, self.counts = self.counts, Counter()
         path, self.path = self.path, []
-        return {"bot": self.index, "since": since, **counts, "path": path, **self.view.take(now)}
+        summoned, self.summoned = self.summoned, []
+        return {"bot": self.index, "since": since, **counts, "path": path, "summoned": summoned, **self.view.take(now)}
 
     def command(self, command: str) -> None:
         """Run a command as this player, an operator."""
@@ -268,10 +269,11 @@ class Bot:
         self.report_ready(False)
 
     def settle(self) -> None:
-        """Place the bot's mobs, then fly its path or, without one, hover where it was placed."""
+        """Summon the bot's mobs at its height to fall to the ground, then fly its path or hover where it was placed."""
         if self.setup.mob:
-            offsets = self.flight.around(self.setup.mobs, self.setup.seed ^ self.index)
-            self.command(f"/scriptevent {MOBS_EVENT} {json.dumps({'mob': self.setup.mob, 'at': offsets})}")
+            for dx, dz in self.flight.around(self.setup.mobs, self.setup.seed ^ self.index):
+                at = f"{self.pos.x + dx:.3f} {self.setup.join.y:.3f} {self.pos.z + dz:.3f}"
+                self.command(f"/summon {self.setup.mob} {at}")
         self.deadline.reschedule(None)
         self.settled.set()
         if self.flight is None:
@@ -302,6 +304,8 @@ class Bot:
             loading = bp.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
+            for rule, value in self.setup.gamerules.items():
+                self.command(f"/gamerule {rule} {str(value).lower()}")
             self.request_flight()
             self.place()
             self.tasks.create_task(every(TICK_SECONDS, self.tick_once, self.setup.lags))
@@ -406,6 +410,11 @@ class Bot:
         self.pos = packet.pos
         if placing:
             self.placed()
+
+    def on_AddActorPacket(self, packet: Any) -> None:
+        """A mob of the fixture's type at the summoning height is one a bot summoned."""
+        if packet.actor_type == self.setup.mob and round(packet.pos.y) == self.setup.join.y:
+            self.summoned.append(packet.runtime_id)
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         deviation = self.deviation(packet, packet.tick)
