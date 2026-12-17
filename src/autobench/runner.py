@@ -87,13 +87,17 @@ def start(console: Console) -> None:
 
 
 def act(
-    scenario: Scenario, parameters: Mapping[str, Any], events: Path, mark: Callable[[], int]
+    scenario: Scenario,
+    parameters: Mapping[str, Any],
+    events: Path,
+    mark: Callable[[], int],
+    surface: Mapping[tuple[int, int], int],
 ) -> tuple[int, dict[Until, int]]:
     """Join the players if the scenario has any, else hold idle; returns the `mark` of its start and phases' ends."""
     start = mark()
     seconds = parameters["duration"] if any(phase.until is Until.DURATION for phase in scenario.phases) else 0
     if scenario.join:
-        ready, end = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events, mark)
+        ready, end = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events, mark, surface)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: end}
     time.sleep(seconds)
     return start, {Until.DURATION: mark()}
@@ -178,6 +182,7 @@ class Session:
         faults: Faults = defaultdict(list)
         if self.world and (files := tree_digest(self.world.files)) != (built := self.world.sha256):
             faults[Status.INVALID].append(f"pregenerated world files {files}, built {built}")
+        surface = self.world.surface() if self.world else {}
         command = install(run.arm, server, self.parameters, self.lock, CACHE, work, self.world and self.world.level)
         poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         samples: list[Sample] = []
@@ -194,7 +199,7 @@ class Session:
                         cpu[ms] = time.process_time()
                         return ms
 
-                    ends = act(self.scenario, self.parameters, events, mark)
+                    ends = act(self.scenario, self.parameters, events, mark, surface)
                 samples.sort()
                 measured, begin, end = window(self.scenario.phases, *ends)
                 console.wait(

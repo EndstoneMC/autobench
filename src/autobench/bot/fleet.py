@@ -1,7 +1,6 @@
 """The bot fleet: reads the server's ping, flies every bot in one asyncio loop and checks the run's health."""
 
 import asyncio
-import contextlib
 import gzip
 import importlib
 import json
@@ -13,7 +12,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, TextIO
 
-from autobench.bot.client import TICK_SECONDS, Bot, Emit, Setup, Stage, every
+from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
@@ -73,18 +72,6 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     emit("health", bots=len(live), **health.take())
 
 
-async def land(setup: Setup, bots: list[Bot]) -> None:
-    """Wait until the server reports every mob the settled bots placed on the ground, within the load timeout."""
-    settled = time.time()
-    expected = sum(bot.stage in (Stage.HOVER, Stage.FLY) for bot in bots) * setup.mobs if setup.scenario.mob else 0
-    with contextlib.suppress(TimeoutError):
-        async with asyncio.timeout(setup.scenario.loading.timeout):
-            while len(setup.placed) < expected or setup.placed - setup.landed:
-                await asyncio.sleep(TICK_SECONDS)
-    landed = len(setup.placed & setup.landed)
-    setup.emit("mobs", placed=len(setup.placed), landed=landed, strays=len(setup.strays), seconds=time.time() - settled)
-
-
 async def fly_all(
     setup: Setup, players: int, path: FlightPath | None, seconds: float, mark: Callable[[], int]
 ) -> tuple[int, int]:
@@ -100,7 +87,6 @@ async def fly_all(
                     await asyncio.sleep(1 / setup.scenario.join.rate)
             for bot in bots:
                 await bot.settled.wait()
-            await land(setup, bots)
             hold = mark()
             setup.emit("hold", seconds=seconds)
             end = asyncio.get_running_loop().time() + seconds
@@ -109,6 +95,7 @@ async def fly_all(
                     bot.deadline.reschedule(end)
         await asyncio.sleep(max(0.0, end - asyncio.get_running_loop().time()))
         held = mark()
+        setup.emit("mobs", placed=len(setup.placed), strays=len(setup.strays))
         stats.cancel()
     await report(setup.emit, bots, health)
     return hold, held
@@ -121,6 +108,7 @@ def fly(
     seconds: float,
     events: Path,
     mark: Callable[[], int],
+    surface: Mapping[tuple[int, int], int],
 ) -> tuple[int, int]:
     """Join the parameters' players to `target` as `scenario` says, then hold; returns the `mark`s of both ends."""
     answer = ping(target)
@@ -136,6 +124,7 @@ def fly(
             parameters["mobs_per_player"],
             emitter(out),
             [],
+            surface,
             set(),
             set(),
             set(),
@@ -181,8 +170,6 @@ def summary(
         "rejected": sum(line["cause"] == BOT_FAULT for line in losses),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "placed": placing["placed"],
-        "landed": placing["landed"],
-        "landing_seconds": placing["seconds"],
         "strays": placing["strays"],
         "corrections_per_bot": corrections["prediction"] / players,
         "resets": corrections["reset"],
@@ -208,8 +195,6 @@ def summary(
     invalid = []
     if result["placed"] != (expected := result["flying"] * mobs):
         invalid.append(f"placed {result['placed']} of {expected} mobs")
-    if result["landed"] < result["placed"]:
-        invalid.append(f"{result['placed'] - result['landed']} of {result['placed']} placed mobs never landed")
     if result["rejected"]:
         invalid.append(f"{result['rejected']} bots sent a packet the server rejected")
     if until is Until.DURATION and share > limits.bot_cpu_share:

@@ -5,7 +5,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
@@ -26,8 +26,6 @@ OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
 PLACE_XZ = CHUNK_BLOCKS // 2
-# MoveActorAbsoluteData's header bit for an actor on the ground.
-ON_GROUND = 1
 
 
 class Refused(Exception):
@@ -75,8 +73,9 @@ class Setup:
     mobs: int
     emit: Emit
     lags: list[float]
+    surface: Mapping[tuple[int, int], int]
+    summons: set[tuple[int, int]]
     placed: set[int]
-    landed: set[int]
     strays: set[int]
 
 
@@ -270,11 +269,12 @@ class Bot:
         self.report_ready(False)
 
     def settle(self) -> None:
-        """Summon the bot's mobs at its height to fall to the ground, then fly its path or hover where it was placed."""
+        """Summon the bot's mobs a block above the surface, then fly its path or hover where it was placed."""
         if self.setup.scenario.mob:
             for dx, dz in self.flight.around(self.setup.mobs):
-                at = f"{self.pos.x + dx:.3f} {self.setup.scenario.join.y:.3f} {self.pos.z + dz:.3f}"
-                self.command(f"/summon {self.setup.scenario.mob} {at}")
+                x, z = math.floor(self.pos.x) + dx, math.floor(self.pos.z) + dz
+                self.setup.summons.add((x, z))
+                self.command(f"/summon {self.setup.scenario.mob} {x + 0.5} {self.setup.surface[x, z] + 1} {z + 0.5}")
         self.deadline.reschedule(None)
         self.settled.set()
         self.reach(Stage.HOVER if self.flight is None else Stage.FLY)
@@ -414,19 +414,11 @@ class Bot:
             self.placed()
 
     def on_AddActorPacket(self, packet: Any) -> None:
-        """A mob of the fixture's type at the summoning height is one a bot placed; any other type is a stray."""
+        """A mob of the fixture's type in a column a bot summoned into is one it placed; any other type is a stray."""
         if packet.actor_type != self.setup.scenario.mob:
             self.setup.strays.add(packet.runtime_id)
-        elif round(packet.pos.y) == self.setup.scenario.join.y:
+        elif (math.floor(packet.pos.x), math.floor(packet.pos.z)) in self.setup.summons:
             self.setup.placed.add(packet.runtime_id)
-
-    def on_MoveActorDeltaPacket(self, packet: Any) -> None:
-        if packet.move_data.is_on_ground:
-            self.setup.landed.add(packet.move_data.runtime_id)
-
-    def on_MoveActorAbsolutePacket(self, packet: Any) -> None:
-        if packet.move_data.header & ON_GROUND:
-            self.setup.landed.add(packet.move_data.runtime_id)
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         deviation = self.deviation(packet, packet.tick)
