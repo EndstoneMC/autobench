@@ -6,4 +6,5 @@ connection-throttle = 0
 
 [config."plugins/bstats/config.toml"]
 enabled = false
+# Without a server-uuid, Endstone rewrites this file with bStats enabled.
 server-uuid = "00000000-0000-0000-0000-000000000000"
