@@ -1,3 +1,5 @@
+# The one CPU model whose runs this file describes.
+cpu = "AMD EPYC 9V74 80-Core Processor"
 max-players = 20
 # The longest a hosted job runs, in seconds: 6 h.
 job-limit = 21600

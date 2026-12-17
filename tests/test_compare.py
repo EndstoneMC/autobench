@@ -75,6 +75,7 @@ b = { server = "bds" }
 
 
 MACHINE = """\
+cpu = "EPYC"
 max-players = 1
 job-limit = 3600
 longest-run = { idle = 70 }

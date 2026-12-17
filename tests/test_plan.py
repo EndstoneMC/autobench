@@ -62,7 +62,7 @@ def experiment(repeats: int, gates: tuple[Gate, ...] = ()) -> Experiment:
 
 def machine(job_limit: float) -> Machine:
     pilot = {"movement": {"hold.cost.process": 0.05}}
-    return Machine("m", 20, Limits(0.7, 20), job_limit, {"idle": 70, "movement": 100}, pilot)
+    return Machine("m", "EPYC", 20, Limits(0.7, 20), job_limit, {"idle": 70, "movement": 100}, pilot)
 
 
 def test_a_run_at_its_timeouts_waits_out_the_port_the_start_and_the_join_spacing() -> None:

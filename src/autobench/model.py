@@ -189,9 +189,10 @@ class Limits:
 
 @dataclass(frozen=True)
 class Machine:
-    """A runner class: its players, run limits, job limit, longest run by scenario and pilot sds."""
+    """A runner class of one CPU model: its players, run limits, job limit, longest run by scenario and pilot sds."""
 
     name: str
+    cpu: str
     max_players: int
     limits: Limits
     job_limit: float
