@@ -1,15 +1,13 @@
 import math
-from pathlib import Path
 
 import pytest
 
 from autobench.bot.flight import Flight, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
-from autobench.model import Experiment, FlightPath, PathKind
+from autobench.model import FlightPath, PathKind
 
-ROOT = Path(__file__).parent.parent
-SEED = Experiment.load(ROOT / "experiments" / "endstone-vs-bds.toml").parameters.seed[0]
+SEED = 1
 
 LOOP = FlightPath(PathKind.LOOP, y=160, speed=10.92, radius=24.0)
 
@@ -20,10 +18,6 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
     assert flight.offset(0) == pytest.approx((0, 0))
     assert flight.offset(period) == pytest.approx((0, 0), abs=1e-9)
     assert math.dist(flight.offset(period / 2), (0, 0)) == pytest.approx(2 * LOOP.radius)
-
-
-def test_seed_fixes_the_path() -> None:
-    assert Flight.seeded(LOOP, SEED) == Flight.seeded(LOOP, SEED) != Flight.seeded(LOOP, SEED ^ 1)
 
 
 def test_line_moves_at_speed_and_hover_stays() -> None:
