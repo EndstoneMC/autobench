@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 
 import pytest
 from scipy import stats
@@ -17,6 +18,7 @@ from autobench.model import (
     Until,
 )
 from autobench.plan import LEVEL, power, repeats, session_seconds, summary, timeouts_seconds
+from autobench.profiler import PROFILE_SECONDS
 
 SIMULATED = 200_000
 EQUIVALENT = Gate("movement", "hold.cost.process", "b", at_least=0.9, at_most=1.1)
@@ -74,6 +76,12 @@ def test_a_run_at_its_timeouts_waits_out_the_start_and_the_join_spacing() -> Non
 def test_a_session_is_its_longest_runs_but_one_and_one_run_at_its_timeouts() -> None:
     seconds = session_seconds(experiment(3), MOVEMENT, machine(21600), PARAMETERS)
     assert seconds == 6 * 100 + timeouts_seconds(MOVEMENT, PARAMETERS)
+
+
+def test_a_profiled_arm_adds_its_window_and_processing_to_each_of_its_runs_and_the_warm_up() -> None:
+    profiled = replace(experiment(3), arms=(Arm("a", "bds"), Arm("b", "bds", profile=10)))
+    seconds = session_seconds(profiled, MOVEMENT, machine(21600), PARAMETERS)
+    assert seconds == session_seconds(experiment(3), MOVEMENT, machine(21600), PARAMETERS) + 4 * (10 + PROFILE_SECONDS)
 
 
 def test_summary_rejects_a_cell_over_the_job_limit_and_fewer_repeats_than_the_gates_need() -> None:

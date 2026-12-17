@@ -14,12 +14,13 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import psutil
 
-from autobench import metrics
+from autobench import metrics, profiler
 from autobench.bot import fleet
 from autobench.metrics import Tick
 from autobench.model import (
@@ -36,7 +37,7 @@ from autobench.model import (
     Until,
 )
 from autobench.resolve import Package, checkout, entry, runtime, sha256, tree_digest
-from autobench.sampler import MS_PER_S, Sample, Sampler, named
+from autobench.sampler import MS_PER_S, NS_PER_MS, Sample, Sampler, named
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, free_port, install
 from autobench.status import SERVER_FAULTS, Faults, Status, judge
 from autobench.world import World
@@ -80,15 +81,20 @@ def act(
     events: Path,
     mark: Callable[[], int],
     surface: Mapping[tuple[int, int], int],
+    after: Callable[[], None] | None,
 ) -> tuple[int, dict[Until, int]]:
-    """Join the players if the scenario has any, else hold idle; returns the `mark` of its start and phases' ends."""
+    """Join the players if the scenario has any, else hold idle, then run `after` under the same load; returns the
+    `mark` of its start and phases' ends."""
     start = mark()
     seconds = scenario.held(parameters["duration"])
     if scenario.join:
-        ready, end = fleet.fly(target, parameters, scenario, seconds, events, mark, surface)
+        ready, end = fleet.fly(target, parameters, scenario, seconds, events, mark, surface, after)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: end}
     time.sleep(seconds)
-    return start, {Until.DURATION: mark()}
+    end = mark()
+    if after:
+        after()
+    return start, {Until.DURATION: end}
 
 
 def window(phases: Sequence[Phase], start: int, ends: Mapping[Until, int]) -> tuple[str, int, int]:
@@ -182,23 +188,27 @@ class Session:
         command = install(run.arm, server, self.parameters, self.lock, CACHE, work, port, world)
         samples: list[Sample] = []
         log = directory / "server.log"
+        perf = work / "perf.data"
         with Console(command, work / "server", log) as console:
             try:
                 start(console)
                 root = psutil.Process(console.process.pid)
                 cpu: dict[int, float] = {}
-                with Sampler(root, named(root, server.tick_thread), samples) as sampler:
+                thread = named(root, server.tick_thread)
+                with Sampler(root, thread, samples) as sampler:
 
                     def mark() -> int:
                         ms = sampler.mark().ms
                         cpu[ms] = time.process_time()
                         return ms
 
-                    ends = act(f"{LOOPBACK}:{port}", self.scenario, self.parameters, events, mark, surface)
+                    after = partial(profiler.record, thread.id, run.arm.profile, perf) if run.arm.profile else None
+                    ends = act(f"{LOOPBACK}:{port}", self.scenario, self.parameters, events, mark, surface, after)
                 samples.sort()
                 measured, begin, end = window(self.scenario.phases, *ends)
+                acted = time.time_ns() // NS_PER_MS
                 console.wait(
-                    f"tick at {end} ms", lambda line: any(t.ms >= end for t in metrics.ticks([line])), PROBE_TIMEOUT
+                    f"tick at {acted} ms", lambda line: any(t.ms >= acted for t in metrics.ticks([line])), PROBE_TIMEOUT
                 )
                 if code := console.stop():
                     faults[Status.CRASHED].append(f"server exited with {code} on stop")
@@ -223,6 +233,8 @@ class Session:
                     faults[status] += reasons
                 if f"{measured}.view-ready" in self.scenario.metrics:
                     summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, span[0])
+            if run.arm.profile:
+                summaries["profile"] = profiler.summarise(perf, ticks)
         record = {
             **header,
             "run": {"id": run.id, "block": run.block, "port": port},

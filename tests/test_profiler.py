@@ -1,0 +1,79 @@
+import struct
+from pathlib import Path
+
+import pytest
+
+from autobench.metrics import Tick
+from autobench.profiler import PERIOD_MS, PROT_EXEC, RECORD_MMAP2, THREAD_ENTRY, Stack, attribute, fix_mappings
+
+
+def elf(path: Path, *segments: tuple[int, int, int]) -> Path:
+    """An ELF header and its LOAD segments, each (file offset, vaddr, file size)."""
+    header = bytearray(64)
+    struct.pack_into("<Q", header, 0x20, 64)
+    struct.pack_into("<HH", header, 0x36, 56, len(segments))
+    table = b"".join(
+        struct.pack("<IIQQQQQQ", 1, 5, offset, vaddr, vaddr, size, size, 0x1000) for offset, vaddr, size in segments
+    )
+    path.write_bytes(header + table)
+    return path
+
+
+def mmap2(pgoff: int, prot: int, name: str) -> bytes:
+    filename = name.encode() + b"\0" * (8 - len(name) % 8)
+    body = struct.pack("<IIQQQ24xII", 1, 1, 0x7F0000000000, 0x1000, pgoff, prot, 0) + filename
+    return struct.pack("<IHH", RECORD_MMAP2, 0, 8 + len(body)) + body
+
+
+def perf_data(path: Path, *records: bytes) -> Path:
+    data = b"".join(records)
+    header = b"PERFILE2" + struct.pack("<QQQQQQ", 104, 0, 0, 0, 104, len(data)) + bytes(48)
+    path.write_bytes(header + data)
+    return path
+
+
+def pgoffs(path: Path) -> list[int]:
+    data = path.read_bytes()[104:]
+    result, at = [], 0
+    while at < len(data):
+        result.append(struct.unpack_from("<Q", data, at + 32)[0])
+        at += struct.unpack_from("<H", data, at + 6)[0]
+    return result
+
+
+def test_fix_mappings_moves_the_page_offset_of_an_executable_mapping_to_its_segment_s_vaddr(tmp_path: Path) -> None:
+    binary = elf(tmp_path / "bedrock_server", (0, 0, 0x3000), (0x3580, 0x4580, 0x8000))
+    data = perf_data(
+        tmp_path / "perf.data",
+        mmap2(0x3000, PROT_EXEC, str(binary)),
+        mmap2(0x5000, PROT_EXEC, str(binary)),
+        mmap2(0x3000, 1, str(binary)),
+        mmap2(0x2000, PROT_EXEC, str(binary)),
+        mmap2(0x3000, PROT_EXEC, "//anon"),
+    )
+    fix_mappings(data)
+    assert pgoffs(data) == [0x4000, 0x6000, 0x3000, 0x2000, 0x3000]
+
+
+def stack(ms: float, *frames: str | None) -> Stack:
+    return Stack(ms, (*frames, THREAD_ENTRY))
+
+
+def test_attribute_counts_each_named_function_once_per_sample_in_each_whole_tick() -> None:
+    ticks = [Tick(n, 1000 + 50 * n) for n in range(4)]
+    samples = [
+        stack(1000, "tick", "tick"),
+        stack(1010, None, "tick"),
+        stack(1060, "send"),
+        Stack(1070, ("send", None)),
+        stack(1149, "tick"),
+        stack(1160, None),
+    ]
+    profile = attribute(samples, ticks)
+    assert (profile["ticks"], profile["samples"]) == (3, 6)
+    assert profile["ms"] == pytest.approx(5 / 3 * PERIOD_MS)
+    assert profile["functions"]["tick"]["ms"] == pytest.approx(PERIOD_MS)
+    assert profile["functions"]["send"]["ms"] == pytest.approx(2 / 3 * PERIOD_MS)
+    assert profile["functions"]["send"]["se"] == pytest.approx(PERIOD_MS * (4 / 3) ** 0.5 / 3**0.5)
+    assert profile["unwound"] == pytest.approx(5 / 6)
+    assert profile["named"] == pytest.approx(4 / 5)

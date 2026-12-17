@@ -9,6 +9,7 @@ from scipy import stats
 
 from autobench.bot.fleet import PING_TIMEOUT
 from autobench.model import Experiment, Gate, Machine, Scenario
+from autobench.profiler import PROFILE_SECONDS
 from autobench.runner import PROBE_TIMEOUT
 from autobench.servers import READY_TIMEOUT, STOP_TIMEOUT
 
@@ -48,9 +49,12 @@ def session_seconds(
     experiment: Experiment, scenario: Scenario, machine: Machine, parameters: Mapping[str, Any]
 ) -> float:
     """The longest a session can take: it stops at its first failed or crashed run, so every run but one takes at
-    most the machine's longest run of the scenario, and that one waits out every timeout."""
+    most the machine's longest run of the scenario, and that one waits out every timeout; each profiled run adds its
+    window and the profile's processing."""
     runs = 1 + experiment.repeats * len(experiment.arms)
-    return (runs - 1) * machine.longest_run[scenario.name] + timeouts_seconds(scenario, parameters)
+    profiles = [arm.profile + PROFILE_SECONDS for arm in experiment.arms if arm.profile]
+    seconds = (runs - 1) * machine.longest_run[scenario.name] + timeouts_seconds(scenario, parameters)
+    return seconds + experiment.repeats * sum(profiles) + max(profiles, default=0)
 
 
 def cell_seconds(
