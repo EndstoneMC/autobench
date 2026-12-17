@@ -1,5 +1,6 @@
 question = "What does an empty server cost?"
 metrics = ["hold.cost", "hold.period", "hold.tps", "hold.rss"]
+pregen = true
 phases = [
   { name = "hold", until = "duration", measure = true },
 ]

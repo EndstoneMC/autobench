@@ -17,6 +17,7 @@ from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, i
 WORLDS = Path("worlds")
 VANILLA = "bds"
 PREGEN_EVENT = "autobench:pregen"
+MARGIN_CHUNKS = 1
 PREGEN_LINE = "autobench pregen "
 PREGEN_DONE = "autobench pregen done"
 # A ticking area loads tens of chunks a second.
@@ -61,9 +62,10 @@ def plan(
     experiment: Experiment, scenarios: Sequence[Scenario], lock: Sequence[Package], parameters: Mapping[str, Any]
 ) -> World:
     """The world the lock's vanilla BDS builds for the scenarios: each bot's view over its whole loop, at the widest
-    view distance."""
+    view distance, and a margin."""
     loop = max((math.ceil(2 * s.path.radius / CHUNK_BLOCKS) for s in scenarios if s.path), default=0)
-    return World(locked(lock, VANILLA), parameters["seed"], max(experiment.parameters.view_distance) + loop)
+    radius = max(experiment.parameters.view_distance) + loop + MARGIN_CHUNKS
+    return World(locked(lock, VANILLA), parameters["seed"], radius)
 
 
 def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, Any], work: Path) -> None:
