@@ -14,10 +14,10 @@ from typing import Any
 import tomli_w
 from packaging.version import Version
 
-from autobench.model import Arm, Experiment, Platform, Server, snake
+from autobench.model import Arm, Experiment, Server, snake
 
 MOJANG_LINKS = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"
-MOJANG_DOWNLOAD_TYPES = {Platform.LINUX: "serverBedrockLinux", Platform.WINDOWS: "serverBedrockWindows"}
+MOJANG_DOWNLOAD_TYPE = "serverBedrockLinux"
 BEDROCK_SERVER_DATA = "https://raw.githubusercontent.com/EndstoneMC/bedrock-server-data/v2"
 ENDSTONE_MINECRAFT_VERSION = "import endstone; print(endstone.__minecraft_version__)"
 LIBRARIES = {
@@ -34,7 +34,6 @@ class Package:
 
     name: str
     version: str | None = None
-    platform: Platform | None = None
     url: str | None = None
     commit_id: str | None = None
     hashes: Mapping[str, str] = field(default_factory=dict)
@@ -54,12 +53,11 @@ def build_of(url: str) -> str:
     return re.search(r"bedrock-server-([\d.]+)\.zip", url)[1]
 
 
-def mojang(name: str) -> list[Package]:
-    """The latest stable BDS, one build per platform."""
+def mojang(name: str) -> Package:
+    """The latest stable BDS."""
     links = {link["downloadType"]: link["downloadUrl"] for link in fetch_json(MOJANG_LINKS)["result"]["links"]}
-    return [
-        Package(name, build_of(links[kind]), platform, links[kind]) for platform, kind in MOJANG_DOWNLOAD_TYPES.items()
-    ]
+    url = links[MOJANG_DOWNLOAD_TYPE]
+    return Package(name, build_of(url), url)
 
 
 def pypi(name: str, project: str) -> Package:
@@ -73,19 +71,16 @@ def git(name: str, remote: str) -> Package:
     return Package(name, url=url, commit_id=run("git", "ls-remote", url, f"refs/heads/{branch}").split()[0])
 
 
-def endstone_bds(name: str, endstone: str) -> list[Package]:
-    """The BDS build per platform that `endstone -y` installs for an Endstone version."""
+def endstone_bds(name: str, endstone: str) -> Package:
+    """The BDS build that `endstone -y` installs for an Endstone version."""
     target = Version(run("uvx", "--from", f"endstone=={endstone}", "python", "-I", "-c", ENDSTONE_MINECRAFT_VERSION))
     channel = "preview" if target.is_prerelease else "release"
     version = f"1.{target}" if target.major > 1 else str(target)
-    binaries = fetch_json(f"{BEDROCK_SERVER_DATA}/{channel}/{version}/metadata.json")["binary"]
-    return [
-        Package(name, build_of(binary["url"]), Platform(platform), binary["url"], hashes={"sha256": binary["sha256"]})
-        for platform, binary in binaries.items()
-    ]
+    binary = fetch_json(f"{BEDROCK_SERVER_DATA}/{channel}/{version}/metadata.json")["binary"]["linux"]
+    return Package(name, build_of(binary["url"]), binary["url"], hashes={"sha256": binary["sha256"]})
 
 
-HOSTED_BDS: dict[str, Callable[[str, str], list[Package]]] = {"endstone": endstone_bds}
+HOSTED_BDS: dict[str, Callable[[str, str], Package]] = {"endstone": endstone_bds}
 
 
 def hosted_bds(arm: str) -> str:
@@ -98,7 +93,7 @@ def resolve(name: str, spec: str) -> list[Package]:
     source, _, argument = spec.partition(":")
     match source:
         case "mojang":
-            return mojang(name)
+            return [mojang(name)]
         case "pypi":
             return [pypi(name, argument)]
         case "git":
@@ -110,7 +105,7 @@ def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
     """The latest release of an arm's server, with the BDS build it hosts."""
     packages = resolve(arm.name, servers[arm.server].source)
     if arm.server in HOSTED_BDS:
-        packages += HOSTED_BDS[arm.server](hosted_bds(arm.name), packages[0].version)
+        packages.append(HOSTED_BDS[arm.server](hosted_bds(arm.name), packages[0].version))
     return packages
 
 

@@ -17,7 +17,7 @@ from autobench.bot import fleet
 from autobench.model import Arm, Experiment, Machine, Scenario, Server, Until, load_all
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.sampler import Sample, Thread, named, sample, threads
-from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
+from autobench.servers import READY_LINE, READY_TIMEOUT, Console, download_name, install
 
 LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
@@ -184,10 +184,10 @@ def main() -> None:
     fly_parser.add_argument("experiment")
     fly_parser.add_argument("scenario")
     fly_parser.add_argument("--machine", required=True)
-    commands.add_parser("downloads", help=f"the file names of this platform's server downloads in {LOCK_FILE}")
+    commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
     args = parser.parse_args()
     if args.command == "downloads":
-        print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.platform == PLATFORM})))
+        print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.url and p.url.endswith(".zip")})))
         return
     experiment = load_all(Experiment.load, Path("experiments"))[args.experiment]
     servers = load_all(Server.load, Path("servers"))

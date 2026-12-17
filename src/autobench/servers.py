@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import platform
 import queue
 import shutil
 import signal
@@ -19,12 +18,10 @@ from typing import Any, Self
 
 import tomli_w
 
-from autobench.model import Arm, Files, Platform, Server, merge
+from autobench.model import Arm, Files, Server, merge
 from autobench.resolve import ENDSTONE_MINECRAFT_VERSION, Package, hosted_bds, run
 
-PLATFORM = Platform(platform.system().lower())
-BDS_EXECUTABLE = {Platform.LINUX: "bedrock_server", Platform.WINDOWS: "bedrock_server.exe"}[PLATFORM]
-VENV_SCRIPTS = {Platform.LINUX: "bin", Platform.WINDOWS: "Scripts"}[PLATFORM]
+BDS_EXECUTABLE = "bedrock_server"
 # The BDS download host refuses urllib's own User-Agent.
 USER_AGENT = "autobench"
 PACK = Path("pack/autobench")
@@ -34,8 +31,7 @@ STOP_TIMEOUT = 60
 
 
 def locked(lock: Sequence[Package], name: str) -> Package:
-    """`name`'s entry for this platform in `lock`."""
-    [package] = [p for p in lock if p.name == name and p.platform in (None, PLATFORM)]
+    [package] = [p for p in lock if p.name == name]
     return package
 
 
@@ -121,7 +117,7 @@ def install_endstone(arm: Arm, lock: Sequence[Package], cache: Path, directory: 
     server = directory / "server"
     install_bds(locked(lock, hosted_bds(arm.name)), cache, server)
     venv = directory / "venv"
-    scripts = venv / VENV_SCRIPTS
+    scripts = venv / "bin"
     subprocess.run(["uv", "venv", "--python", sys.executable, venv], check=True)
     version = locked(lock, arm.name).version
     subprocess.run(["uv", "pip", "install", "--python", venv, f"endstone=={version}"], check=True)
@@ -152,13 +148,6 @@ def install(
     return command
 
 
-def kill_tree(pid: int) -> None:
-    if PLATFORM is Platform.WINDOWS:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)])
-    else:
-        os.killpg(pid, signal.SIGKILL)
-
-
 class Console:
     """A running server: its console lines, copied to `log`, and its input; killed on exit if running."""
 
@@ -183,7 +172,7 @@ class Console:
 
     def __exit__(self, *_: object) -> None:
         if self.process.poll() is None:
-            kill_tree(self.process.pid)
+            os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
         self.reader.join()
 
