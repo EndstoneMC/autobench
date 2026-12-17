@@ -49,7 +49,7 @@ def test_power_refuses_a_gate_a_true_ratio_of_1_cannot_pass() -> None:
         power(Gate("movement", "hold.cost.process", "b", at_most=0.9), 0.05, 5)
 
 
-LOADS = (Phase("load", Until.VIEWS_READY, timeout=120), Phase("hold", Until.DURATION, measure=True))
+LOADS = (Phase("load", Until.VIEWS_READY), Phase("hold", Until.DURATION, measure=True))
 IDLE = Scenario("idle", "?", (), (Phase("hold", Until.DURATION, measure=True),), pregen=True)
 MOVEMENT = Scenario("movement", "?", (), LOADS, join=Join(timeout=60, y=160, rate=1))
 PARAMETERS = {"players": 20, "duration": 60}

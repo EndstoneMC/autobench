@@ -56,11 +56,17 @@ class Join:
     rate: float | None = None
 
 
+# Ten times the slowest load on ci: BDS and Endstone, 20 players, view distance 6.
+LOAD_TIMEOUT = 120
+
+
 @dataclass(frozen=True)
 class Phase:
+    """A phase of a run, ending at `until`; a phase that loads fails after `timeout` seconds."""
+
     name: str
     until: Until
-    timeout: float | None = None
+    timeout: float = LOAD_TIMEOUT
     measure: bool = False
 
     @classmethod

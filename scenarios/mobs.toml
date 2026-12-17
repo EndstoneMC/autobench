@@ -6,6 +6,6 @@ path = { radius = 24, speed = 8 }
 mob = "minecraft:chicken"
 gamerules = { domobspawning = false }
 phases = [
-  { name = "load", until = "views-ready", timeout = 120 },
+  { name = "load", until = "views-ready" },
   { name = "hold", until = "duration", measure = true },
 ]
