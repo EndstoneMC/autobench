@@ -17,7 +17,7 @@ from autobench.bot.client import TICK_SECONDS, Bot, Emit, Setup, Stage, every
 from autobench.bot.flight import Flight
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
-from autobench.model import FlightPath, Limits, Scenario
+from autobench.model import FlightPath, Limits, Scenario, Until
 from autobench.servers import poll
 from autobench.status import Faults, Status
 
@@ -155,10 +155,17 @@ def view_ready(events: Path, begin: float) -> dict[str, float]:
 
 
 def summary(
-    events: Path, players: int, flies: bool, mobs: int, limits: Limits, window: tuple[float, float], share: float
+    events: Path,
+    players: int,
+    flies: bool,
+    mobs: int,
+    limits: Limits,
+    window: tuple[float, float],
+    until: Until,
+    share: float,
 ) -> tuple[dict[str, Any], Faults]:
     """Flying bots, losses, ready views, placed mobs, path tracking, corrections, the bots' `share` of a core and
-    their loop lag in the measured `window`; and the faults."""
+    their loop lag in the measured `window`; and the faults, with the share judged only in a duration window."""
     with gzip.open(events, "rt", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     begin, end = window
@@ -205,7 +212,7 @@ def summary(
         invalid.append(f"{result['placed'] - result['landed']} of {result['placed']} placed mobs never landed")
     if result["rejected"]:
         invalid.append(f"{result['rejected']} bots sent a packet the server rejected")
-    if share > limits.bot_cpu_share:
+    if until is Until.DURATION and share > limits.bot_cpu_share:
         invalid.append(f"bot cpu share {share:.2f} over {limits.bot_cpu_share}")
     if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:
         invalid.append(f"loop lag p99 {result['lag_p99_ms_max']:.0f} ms over {limits.loop_lag_p99_ms}")

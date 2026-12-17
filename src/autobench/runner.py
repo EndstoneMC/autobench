@@ -214,9 +214,10 @@ class Session:
                 flies = self.scenario.path is not None
                 mobs = self.parameters["mobs_per_player"] if self.scenario.mob else 0
                 span = (begin / MS_PER_S, end / MS_PER_S)
+                [until] = [phase.until for phase in self.scenario.phases if phase.measure]
                 share = (cpu[end] - cpu[begin]) / (span[1] - span[0])
                 summaries["bots"], bot_faults = fleet.summary(
-                    events, self.parameters["players"], flies, mobs, self.machine.limits, span, share
+                    events, self.parameters["players"], flies, mobs, self.machine.limits, span, until, share
                 )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
