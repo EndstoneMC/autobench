@@ -3,7 +3,7 @@ import math
 import pytest
 from scipy import stats
 
-from autobench.compare import Comparison, check, compare, interval, measures
+from autobench.compare import check, compare, interval, measures
 from autobench.model import Gate, Phase, Scenario, Until
 
 LOGS = (0.031, -0.012, 0.054, 0.008, 0.022)
@@ -26,32 +26,31 @@ def test_measures_takes_the_scenario_s_metrics_and_skips_what_the_server_does_no
     assert measures(run(1, "a", "passed", 2.0), SCENARIO.metrics) == {"hold.cost.process": 2.0}
 
 
-def test_compare_pairs_arms_within_blocks_voids_invalid_blocks_and_counts_failed_ones() -> None:
+def test_compare_pairs_passed_arms_within_blocks_and_leaves_out_blocks_with_an_invalid_run() -> None:
     runs = [
         run(None, "b", "passed", 9.0),
         *(run(1, "a", "passed", 2.0), run(1, "b", "passed", 2.2)),
         *(run(2, "a", "passed", 4.0), run(2, "b", "passed", 3.6)),
-        *(run(3, "a", "invalid", 1.0), run(3, "b", "failed", 1.0)),
-        *(run(4, "a", "passed", 1.0), run(4, "b", "crashed", 1.0)),
+        *(run(3, "a", "invalid", 1.0), run(3, "b", "passed", 1.0)),
+        *(run(4, "a", "passed", 1.0), run(4, "b", "failed", 1.0)),
+        run(5, "a", "crashed", 1.0),
     ]
     [result] = compare(SCENARIO, runs, ["b"], "a")
-    assert (result.metric, result.void, result.censored) == ("hold.cost.process", 1, 1)
+    assert result.metric == "hold.cost.process"
     assert result.logs == pytest.approx((math.log(1.1), math.log(0.9)))
 
 
-def comparison(logs: tuple[float, ...], censored: int = 0) -> Comparison:
-    return Comparison("idle", "hold.cost.process", "b", logs, 0, censored)
+GATE = Gate("idle", "hold.cost.process", "b", at_least=0.9, at_most=1.1)
 
 
-def test_a_gate_passes_only_with_its_interval_within_its_bounds_and_no_failed_block() -> None:
+def test_a_gate_passes_only_on_every_planned_block_with_its_interval_within_its_bounds_and_no_fault() -> None:
     bounds = interval(LOGS)
-    assert check(Gate("idle", "hold.cost.process", "b", at_least=0.9, at_most=1.1), comparison(LOGS)) == []
-    assert check(Gate("idle", "hold.cost.process", "b", at_most=1.0), comparison(LOGS)) == [
+    assert check(GATE, LOGS, {"b": 0, "a": 0}, 5) == []
+    assert check(Gate("idle", "hold.cost.process", "b", at_most=1.0), LOGS, {}, 5) == [
         f"upper bound {bounds.high:.3f} over 1.0"
     ]
-    assert check(Gate("idle", "hold.cost.process", "b", at_least=1.0), comparison(LOGS, censored=1)) == [
-        "1 blocks failed or crashed",
+    assert check(Gate("idle", "hold.cost.process", "b", at_least=1.0), LOGS, {"a": 1}, 5) == [
+        "a failed or crashed in 1 runs",
         f"lower bound {bounds.low:.3f} under 1.0",
     ]
-    assert check(Gate("idle", "hold.cost.process", "b", at_most=1.1), comparison(LOGS[:1])) == ["1 blocks with a ratio"]
-    assert check(Gate("idle", "hold.cost.process", "b", at_most=1.1), None) == ["no block with a ratio"]
+    assert check(GATE, LOGS[:4], {}, 5) == ["too few blocks: 4 of 5 with a ratio"]

@@ -38,15 +38,12 @@ def interval(logs: Sequence[float]) -> Interval:
 
 @dataclass(frozen=True)
 class Comparison:
-    """`arm` over the baseline in one metric of a scenario: the log ratio of each block where both passed, the blocks
-    voided by an invalid run, and the blocks where either failed or crashed."""
+    """`arm` over the baseline in one metric of a scenario: the log ratio of each block where both passed."""
 
     scenario: str
     metric: str
     arm: str
     logs: tuple[float, ...]
-    void: int
-    censored: int
 
     @property
     def interval(self) -> Interval | None:
@@ -81,26 +78,26 @@ def blocks(runs: Sequence[Record]) -> list[dict[str, Record]]:
 
 
 def compare(scenario: Scenario, runs: Sequence[Record], arms: Sequence[str], baseline: str) -> Iterator[Comparison]:
-    """Every arm over `baseline` in every metric the scenario lists that both arms report."""
-    session = blocks(runs)
-    kept = [block for block in session if all(run["status"] != Status.INVALID for run in block.values())]
+    """Every arm over `baseline` in every metric the scenario lists, from the blocks without an invalid run."""
+    kept = [block for block in blocks(runs) if all(run["status"] != Status.INVALID for run in block.values())]
     for arm in arms:
-        pairs = [(block[arm], block[baseline]) for block in kept]
-        passed = [pair for pair in pairs if all(run["status"] == Status.PASSED for run in pair)]
-        values = [(measures(a, scenario.metrics), measures(b, scenario.metrics)) for a, b in passed]
-        paths = [path for path in values[0][1] if all(path in a and path in b for a, b in values)] if values else []
-        for path in paths:
-            logs = tuple(math.log(a[path] / b[path]) for a, b in values)
-            yield Comparison(scenario.name, path, arm, logs, len(session) - len(kept), len(pairs) - len(passed))
+        pairs = [
+            (measures(block[arm], scenario.metrics), measures(block[baseline], scenario.metrics))
+            for block in kept
+            if all(block.get(name, {}).get("status") == Status.PASSED for name in (arm, baseline))
+        ]
+        for path in dict.fromkeys(path for _, b in pairs for path in b):
+            logs = tuple(math.log(a[path] / b[path]) for a, b in pairs if path in a and path in b)
+            yield Comparison(scenario.name, path, arm, logs)
 
 
-def check(gate: Gate, comparison: Comparison | None) -> list[str]:
-    """Why a gate fails, if it does."""
-    if comparison is None:
-        return ["no block with a ratio"]
-    reasons = [f"{comparison.censored} blocks failed or crashed"] if comparison.censored else []
-    if (bounds := comparison.interval) is None:
-        return [*reasons, f"{len(comparison.logs)} blocks with a ratio"]
+def check(gate: Gate, logs: Sequence[float], faults: Mapping[str, int], repeats: int) -> list[str]:
+    """Why a gate fails, if it does: a fault of either arm, fewer blocks with a ratio than planned, or its interval
+    outside its bounds."""
+    reasons = [f"{arm} failed or crashed in {count} runs" for arm, count in faults.items() if count]
+    if len(logs) < repeats:
+        return [*reasons, f"too few blocks: {len(logs)} of {repeats} with a ratio"]
+    bounds = interval(logs)
     if gate.at_least is not None and bounds.low < gate.at_least:
         reasons.append(f"lower bound {bounds.low:.3f} under {gate.at_least}")
     if gate.at_most is not None and bounds.high > gate.at_most:
@@ -121,36 +118,38 @@ def read_session(directory: Path) -> list[Record]:
 def report(sessions: Sequence[Path]) -> dict[str, Any]:
     """The comparisons and gate verdicts of an experiment's sessions, one per scenario, as their files hold them."""
     runs = {directory: read_session(directory) for directory in sessions}
-    [entry] = {run["experiment"]["sha256"]: run["experiment"] for session in runs.values() for run in session}.values()
+    entries = {run["experiment"]["sha256"]: run["experiment"] for session in runs.values() for run in session}
+    if len(entries) > 1:
+        raise ValueError(f"sessions of {len(entries)} experiment files")
+    [entry] = entries.values()
     registered(EXPERIMENTS, entry)
     experiment = Experiment.load(EXPERIMENTS / f"{entry['name']}.toml")
-    arms = [arm.name for arm in experiment.arms if arm.name != experiment.baseline]
-    summaries, comparisons = [], []
+    names = [arm.name for arm in experiment.arms]
+    arms = [name for name in names if name != experiment.baseline]
+    summaries, comparisons, faults = [], [], {}
     for directory, session in runs.items():
         registered(SCENARIOS, session[0]["scenario"])
         scenario = Scenario.load(SCENARIOS / f"{session[0]['scenario']['name']}.toml")
-        session_blocks = blocks(session)
-        statuses: defaultdict[str, Counter[str]] = defaultdict(Counter)
-        for block in session_blocks:
-            for arm, run in block.items():
-                statuses[arm][run["status"]] += 1
+        statuses = {name: Counter(run["status"] for run in session if run["arm"]["name"] == name) for name in names}
+        faults[scenario.name] = {name: statuses[name][Status.FAILED] + statuses[name][Status.CRASHED] for name in names}
         summaries.append(
             {
                 "scenario": scenario.name,
                 "session": directory.name,
                 "cpu": session[0]["machine"]["cpu"],
-                "blocks": len(session_blocks),
-                "statuses": {arm: dict(statuses[arm]) for arm in (experiment.baseline, *arms)},
+                "blocks": len(blocks(session)),
+                "statuses": {name: dict(counts) for name, counts in statuses.items()},
             }
         )
         comparisons += compare(scenario, session, arms, experiment.baseline)
-    if len({summary["scenario"] for summary in summaries}) < len(summaries):
+    if len(faults) < len(summaries):
         raise ValueError("one session per scenario")
-    found = {(c.scenario, c.metric, c.arm): c for c in comparisons}
-    gates = [
-        asdict(gate) | {"reasons": check(gate, found.get((gate.scenario, gate.metric, gate.arm)))}
-        for gate in experiment.gates
-    ]
+    found = {(c.scenario, c.metric, c.arm): c.logs for c in comparisons}
+    gates = []
+    for gate in experiment.gates:
+        sides = {name: faults.get(gate.scenario, {}).get(name, 0) for name in (gate.arm, experiment.baseline)}
+        logs = found.get((gate.scenario, gate.metric, gate.arm), ())
+        gates.append(asdict(gate) | {"reasons": check(gate, logs, sides, experiment.repeats)})
     return {
         "experiment": entry | {"question": experiment.question},
         "baseline": experiment.baseline,
@@ -163,8 +162,6 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
                 "arm": c.arm,
                 "ratios": [math.exp(log) for log in c.logs],
                 "interval": c.interval and asdict(c.interval),
-                "void": c.void,
-                "censored": c.censored,
             }
             for c in comparisons
         ],
@@ -182,9 +179,10 @@ METHOD = """\
 - Assumptions: the per-block log ratios are independent and normal with one variance; every run is a fresh server
   process and world; the warm-up run of each session is left out; no run is dropped as an outlier. Tick periods
   are whole milliseconds, so a zero-width interval means every block had the same ratio.
-- A block with an `invalid` run (the harness or the runner unhealthy) is void: counted and left out, which assumes
-  the harness's health is unrelated to the ratio. A block where the arm or the baseline `failed` or `crashed` has
-  no ratio: it is counted, and fails every gate on that arm.
+- A run is `failed` or `crashed` whenever the server is at fault, even with the harness unhealthy too. Such a run
+  of the arm or the baseline, the warm-up included, fails every gate on that arm. A block with an `invalid` run
+  (the harness or the runner unhealthy, the server not at fault) is void and left out, which assumes the harness's
+  health is unrelated to the ratio. A gate needs a ratio from every planned block.
 - Gates come only from the experiment file whose sha256 every run records, fixed before the runs. A gate passes
   when its interval lies within its bounds, each bound a one-sided test at {tail:.1%}. The experiment passes when
   every gate passes, an intersection-union test that needs no multiplicity correction.
@@ -222,11 +220,11 @@ def markdown(result: Mapping[str, Any]) -> str:
         )
         lines.append(row(session["scenario"], session["cpu"], session["blocks"], statuses))
     lines += ["", f"## Ratios to {result['baseline']}", ""]
-    lines += table("scenario", "metric", "arm", "ratio", f"{level:.0%} interval", "blocks", "void", "failed or crashed")
+    lines += table("scenario", "metric", "arm", "ratio", f"{level:.0%} interval", "blocks")
     for c in result["comparisons"]:
         bounds = c["interval"]
         estimate = [f"{bounds['ratio']:.3f}", f"{bounds['low']:.3f} to {bounds['high']:.3f}"] if bounds else ["", ""]
-        lines.append(row(c["scenario"], c["metric"], c["arm"], *estimate, len(c["ratios"]), c["void"], c["censored"]))
+        lines.append(row(c["scenario"], c["metric"], c["arm"], *estimate, len(c["ratios"])))
     lines += ["", "## Gates", "", *table("scenario", "metric", "arm", "at least", "at most", "verdict")]
     for gate in gates:
         verdict = "; ".join(gate["reasons"]) or "passed"
