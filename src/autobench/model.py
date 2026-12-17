@@ -150,10 +150,12 @@ class Server:
     """How to install, configure and launch a server.
 
     `settings` maps parameters to the server's own keys, by file; `config` holds its fixed keys, by file.
+    `tick-thread` names the thread that runs the server's ticks.
     """
 
     name: str
     source: str
+    tick_thread: str | None = None
     settings: Files = field(default_factory=dict)
     config: Files = field(default_factory=dict)
 
@@ -168,4 +170,5 @@ class Server:
             inherited = cls.load(path.with_stem(base))
             fields["settings"] = merge(inherited.settings, fields["settings"])
             fields["config"] = merge(inherited.config, fields.get("config", {}))
+            fields.setdefault("tick_thread", inherited.tick_thread)
         return cls(name=path.stem, **fields)

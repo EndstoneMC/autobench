@@ -193,17 +193,21 @@ class Console:
                 self.lines.put(line)
         self.lines.put(None)
 
-    def wait_for(self, text: str, timeout: float) -> None:
+    def wait(self, what: str, match: Callable[[str], bool], timeout: float) -> str:
+        """The first unread console line that `match`es, which shows `what`."""
         deadline = time.monotonic() + timeout
         while True:
             try:
                 line = self.lines.get(timeout=max(deadline - time.monotonic(), 0))
             except queue.Empty:
-                raise TimeoutError(text) from None
+                raise TimeoutError(what) from None
             if line is None:
-                raise RuntimeError(f"server exited with {self.process.wait()} before {text!r}")
-            if line.rstrip().endswith(text):
-                return
+                raise RuntimeError(f"server exited with {self.process.wait()} before {what}")
+            if match(line):
+                return line
+
+    def wait_for(self, text: str, timeout: float) -> None:
+        self.wait(repr(text), lambda line: line.rstrip().endswith(text), timeout)
 
     def send(self, command: str) -> None:
         self.process.stdin.write(command + "\n")

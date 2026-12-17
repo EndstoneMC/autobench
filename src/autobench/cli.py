@@ -1,32 +1,78 @@
 """The `autobench` command."""
 
 import argparse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+import psutil
+
+from autobench import metrics
 from autobench.model import Experiment, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.servers import PLATFORM, boot, download_name, install
+from autobench.sampler import Sample, Thread, sample, threads
+from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
 
 LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
 RUNS = Path("runs")
+THREADS_SHOWN = 5
+# The probe prints a tick within a second.
+PROBE_TIMEOUT = 5
 
 
-def boot_arms(experiment: Experiment, servers: Mapping[str, Server]) -> None:
-    """Boot each arm's server at the first level of every parameter, wait until it accepts players and stop it."""
+def summary(server: Server, samples: Sequence[Sample], log: Path) -> str:
+    """Tick timing and CPU cost over the sampled window."""
+    window = metrics.within(metrics.ticks(log.read_text(encoding="utf-8").splitlines()), samples[0].ms, samples[-1].ms)
+    periods = metrics.periods(window)
+    ends = [samples[0].ms, samples[-1].ms]
+    [process] = metrics.cost(ends, [samples[0].process, samples[-1].process], window)
+    lines = [
+        f"{len(window)} ticks in {(samples[-1].ms - samples[0].ms) / 1000:.1f} s",
+        f"TPS p5 {metrics.percentile(metrics.tps(window), 5):.0f}",
+        f"MSPT p50 {metrics.percentile(periods, 50):.0f} p99 {metrics.percentile(periods, 99):.0f} max {max(periods)}",
+        f"process {process:.2f} ms/tick",
+        f"process {(samples[-1].process - samples[0].process) * 1000 / len(samples[1:]):.1f} ms/s",
+    ]
+    if server.tick_thread:
+        [thread] = metrics.cost(ends, [samples[0].thread, samples[-1].thread], window)
+        lines.append(f"{server.tick_thread} {thread:.2f} ms/tick")
+    return ", ".join(lines)
+
+
+def hold(
+    server: Server, command: Sequence[str], directory: Path, seconds: int
+) -> tuple[list[Sample], dict[Thread, float]]:
+    """Run the server idle for `seconds`, then stop it; returns its CPU samples and CPU seconds per thread."""
+    with Console(command, directory / "server", directory / "server.log") as console:
+        console.wait_for(READY_LINE, READY_TIMEOUT)
+        root = psutil.Process(console.process.pid)
+        before = threads(root)
+        samples = sample(root, server.tick_thread, seconds)
+        after = threads(root)
+        end = samples[-1].ms
+        console.wait(
+            f"tick at {end} ms", lambda line: any(tick.ms >= end for tick in metrics.ticks([line])), PROBE_TIMEOUT
+        )
+        if code := console.stop():
+            raise SystemExit(f"{server.name} exited with {code}")
+    return samples, {thread: after[thread] - before.get(thread, 0) for thread in after}
+
+
+def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
+    """Hold each arm's server idle for the experiment's first duration and print its tick timing and cost."""
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     packages = read_lock(LOCK_FILE)
     session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for arm in experiment.arms:
+        server = servers[arm.server]
         directory = session / arm.name
-        command = install(arm, servers[arm.server], parameters, packages, CACHE, directory)
-        code = boot(command, directory)
-        print(f"{arm.name}: exit code {code}")
-        if code:
-            raise SystemExit(code)
+        command = install(arm, server, parameters, packages, CACHE, directory)
+        samples, spent = hold(server, command, directory, int(parameters["duration"]))
+        print(f"{arm.name}: {summary(server, samples, directory / 'server.log')}")
+        busiest = sorted(spent, key=spent.__getitem__, reverse=True)[:THREADS_SHOWN]
+        print(f"{arm.name} threads: " + ", ".join(f"{t.name} {spent[t] * 1000:.0f} ms" for t in busiest))
 
 
 def main() -> None:
@@ -34,8 +80,8 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     resolve = commands.add_parser("resolve", help=f"lock the latest versions an experiment runs in {LOCK_FILE}")
     resolve.add_argument("experiment")
-    boot = commands.add_parser("boot", help="boot and stop the server of each arm of an experiment")
-    boot.add_argument("experiment")
+    idle = commands.add_parser("idle", help="hold the server of each arm of an experiment idle and print its ticks")
+    idle.add_argument("experiment")
     commands.add_parser("downloads", help=f"the file names of this platform's server downloads in {LOCK_FILE}")
     args = parser.parse_args()
     if args.command == "downloads":
@@ -46,4 +92,4 @@ def main() -> None:
     if args.command == "resolve":
         write_lock(lock(experiment, servers), LOCK_FILE)
     else:
-        boot_arms(experiment, servers)
+        hold_idle(experiment, servers)
