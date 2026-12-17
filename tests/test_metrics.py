@@ -33,5 +33,5 @@ def test_within_takes_ticks_started_in_a_half_open_window() -> None:
     assert within(TICKS, 1050, 1200) == TICKS[1:4]
 
 
-def test_cost_divides_cpu_by_ticks_between_samples() -> None:
-    assert cost([1000, 1099, 1250], [1.0, 1.002, 1.005], TICKS) == pytest.approx([1.0, 1.0])
+def test_cost_divides_cpu_by_ticks() -> None:
+    assert cost(1.0, 7.0, TICKS) == 1.0

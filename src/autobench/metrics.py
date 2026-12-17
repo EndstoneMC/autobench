@@ -1,4 +1,4 @@
-"""Tick probe lines and CPU samples into per-tick and per-second metrics."""
+"""Tick probe lines and CPU readings into per-tick and per-second metrics."""
 
 import re
 import statistics
@@ -55,11 +55,9 @@ def tps(ticks: Sequence[Tick]) -> list[float]:
     ]
 
 
-def cost(times: Sequence[int], cpu: Sequence[float], ticks: Sequence[Tick]) -> list[float]:
-    """CPU milliseconds per tick between consecutive samples of CPU seconds taken at `times` ms."""
-    return [
-        (c1 - c0) * 1000 / len(within(ticks, t0, t1)) for (t0, c0), (t1, c1) in pairwise(zip(times, cpu, strict=True))
-    ]
+def cost(cpu0: float, cpu1: float, ticks: Sequence[Tick]) -> float:
+    """CPU per tick between two readings of a CPU counter."""
+    return (cpu1 - cpu0) / len(ticks)
 
 
 def percentile(values: Sequence[float], p: int) -> float:

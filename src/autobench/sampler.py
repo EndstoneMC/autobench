@@ -1,7 +1,8 @@
-"""CPU of a server's process tree and of its tick thread, sampled once a second."""
+"""CPU of a server's process tree and of its tick thread, from each platform's exact counters."""
 
 import ctypes
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
@@ -12,6 +13,15 @@ from autobench.model import Platform
 from autobench.servers import PLATFORM
 
 THREAD_QUERY_LIMITED_INFORMATION = 0x0800
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+NS_PER_MS = 1_000_000
+CYCLES_PER_MCYCLE = 1_000_000
+# Microsoft advises against converting cycles to time; ratios between arms on one machine need no conversion.
+UNIT = {Platform.LINUX: "ms", Platform.WINDOWS: "Mcycles"}[PLATFORM]
+
+if PLATFORM is Platform.WINDOWS:
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenThread.restype = kernel32.OpenProcess.restype = wintypes.HANDLE
 
 
 class Sample(NamedTuple):
@@ -31,18 +41,48 @@ def linux_thread_name(process: psutil.Process, tid: int) -> str:
 
 
 def windows_thread_name(_: psutil.Process, tid: int) -> str:
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.OpenThread.restype = wintypes.HANDLE
-    handle = kernel32.OpenThread(THREAD_QUERY_LIMITED_INFORMATION, False, tid)
+    handle = wintypes.HANDLE(kernel32.OpenThread(THREAD_QUERY_LIMITED_INFORMATION, False, tid))
     description = ctypes.c_wchar_p()
-    kernel32.GetThreadDescription(wintypes.HANDLE(handle), ctypes.byref(description))
+    kernel32.GetThreadDescription(handle, ctypes.byref(description))
     name = description.value
     kernel32.LocalFree(description)
-    kernel32.CloseHandle(wintypes.HANDLE(handle))
+    kernel32.CloseHandle(handle)
     return name
 
 
+def windows_cycles(open_: Callable[..., int], query: Callable[..., int], access: int, id: int) -> float:
+    handle = wintypes.HANDLE(open_(access, False, id))
+    cycles = ctypes.c_uint64()
+    if not query(handle, ctypes.byref(cycles)):
+        raise ctypes.WinError()
+    kernel32.CloseHandle(handle)
+    return cycles.value / CYCLES_PER_MCYCLE
+
+
+def linux_process_cpu(process: psutil.Process) -> float:
+    return sum(process.cpu_times()[:2]) * 1000
+
+
+def windows_process_cpu(process: psutil.Process) -> float:
+    return windows_cycles(
+        kernel32.OpenProcess, kernel32.QueryProcessCycleTime, PROCESS_QUERY_LIMITED_INFORMATION, process.pid
+    )
+
+
+def linux_thread_cpu(thread: Thread) -> float:
+    schedstat = Path(f"/proc/{thread.process.pid}/task/{thread.id}/schedstat").read_text()
+    return int(schedstat.split()[0]) / NS_PER_MS
+
+
+def windows_thread_cpu(thread: Thread) -> float:
+    return windows_cycles(
+        kernel32.OpenThread, kernel32.QueryThreadCycleTime, THREAD_QUERY_LIMITED_INFORMATION, thread.id
+    )
+
+
 thread_name = {Platform.LINUX: linux_thread_name, Platform.WINDOWS: windows_thread_name}[PLATFORM]
+process_cpu = {Platform.LINUX: linux_process_cpu, Platform.WINDOWS: windows_process_cpu}[PLATFORM]
+thread_cpu = {Platform.LINUX: linux_thread_cpu, Platform.WINDOWS: windows_thread_cpu}[PLATFORM]
 
 
 def tree(root: psutil.Process) -> list[psutil.Process]:
@@ -58,23 +98,14 @@ def threads(root: psutil.Process) -> dict[Thread, float]:
     }
 
 
-def process_cpu(root: psutil.Process) -> float:
-    return sum(sum(process.cpu_times()[:2]) for process in tree(root))
+def named(root: psutil.Process, name: str | None) -> Thread | None:
+    """The one thread called `name` in the process tree, if a name is given."""
+    if not name:
+        return None
+    [thread] = [thread for thread in threads(root) if thread.name == name]
+    return thread
 
 
-def thread_cpu(thread: Thread) -> float:
-    [times] = [t for t in thread.process.threads() if t.id == thread.id]
-    return times.user_time + times.system_time
-
-
-def sample(root: psutil.Process, tick_thread: str | None, seconds: int) -> list[Sample]:
-    """Process tree and tick thread CPU seconds at each whole second for `seconds` seconds."""
-    thread = None
-    if tick_thread:
-        [thread] = [thread for thread in threads(root) if thread.name == tick_thread]
-    start = time.monotonic()
-    samples = []
-    for second in range(seconds + 1):
-        time.sleep(max(start + second - time.monotonic(), 0))
-        samples.append(Sample(time.time_ns() // 1_000_000, process_cpu(root), thread_cpu(thread) if thread else None))
-    return samples
+def sample(root: psutil.Process, thread: Thread | None) -> Sample:
+    """The wall clock in ms and the CPU, in `UNIT`, of the process tree and of `thread`."""
+    return Sample(time.time_ns() // 1_000_000, sum(map(process_cpu, tree(root))), thread and thread_cpu(thread))
