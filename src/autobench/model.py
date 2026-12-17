@@ -70,10 +70,7 @@ class Phase:
 
 @dataclass(frozen=True)
 class Scenario:
-    """What the players do: how they join, the path they fly, the phases measured and the world's fixtures.
-
-    `pregen` runs on the experiment's pregenerated world; `mob` is the mob each bot places `mobs-per-player` of.
-    """
+    """What the players do: how they join, the path they fly, the phases measured, the world and its mobs."""
 
     name: str
     question: str

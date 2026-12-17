@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from autobench.model import Arm, Experiment, Layout, Machine, Scenario, Server, Until, load_all
+from autobench.model import Arm, Experiment, FlightPath, Layout, Machine, Scenario, Server, Until, load_all
 
 ROOT = Path(__file__).parent.parent
 
@@ -26,8 +26,7 @@ def test_experiment_reads_kebab_keys_arms_and_typed_parameters() -> None:
     assert experiment.parameters.layout == (Layout.CLUSTER,)
     join = Scenario.load(ROOT / "scenarios" / "join-pregen.toml")
     assert join.phases[0].until is Until.VIEWS_READY
-    assert join.pregen
-    assert join.path is None
+    assert isinstance(Scenario.load(ROOT / "scenarios" / "movement.toml").path, FlightPath)
 
 
 def test_unknown_parameter_is_rejected(tmp_path: Path) -> None:
