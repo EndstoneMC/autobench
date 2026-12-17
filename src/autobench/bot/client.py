@@ -22,6 +22,8 @@ from autobench.bot.view import View
 TICK_SECONDS = 0.05
 EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
+# BDS holds a teleported player for the input that acknowledges the teleport and the next one.
+TELEPORT_HOLD_TICKS = 2
 
 
 class Refused(Exception):
@@ -108,6 +110,7 @@ class Bot:
         self.pos = bp.Vec3()
         self.rot = bp.Vec2()
         self.centre = bp.Vec3()
+        self.placed_tick = 0
         self.flying_tick: int | None = None
         self.tick = 0
         self.flags: set[int] = set()
@@ -180,6 +183,9 @@ class Bot:
             await self.flush()
 
     async def tick_once(self) -> None:
+        """Start flying once placed, released from the placing teleport and with a ready view; then send the input."""
+        if self.stage is Stage.PLACE and self.view.ready and self.tick >= self.placed_tick + TELEPORT_HOLD_TICKS:
+            self.fly()
         self.send_input()
         await self.flush()
 
@@ -254,6 +260,7 @@ class Bot:
 
     def placed(self) -> None:
         self.reach(Stage.PLACE)
+        self.placed_tick = self.tick
         self.centre = self.pos
         self.report_ready(False)
 
@@ -359,12 +366,10 @@ class Bot:
         self.report_ready(ready)
 
     def report_ready(self, was_ready: bool) -> None:
-        """Once placed, report each time the view becomes ready; the first time, start flying."""
+        """Once placed, report each time the view becomes ready."""
         if self.stage in (Stage.PLACE, Stage.FLY) and self.view.ready and not was_ready:
             self.setup.emit("stats", **self.stats())
             self.setup.emit("view", bot=self.index, area=len(self.view.area))
-            if self.stage is Stage.PLACE:
-                self.fly()
 
     def on_MovePlayerPacket(self, packet: Any) -> None:
         """After spawn, a teleport to the path's height places the bot; any other teleport or respawn resets it."""
