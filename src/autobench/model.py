@@ -129,7 +129,10 @@ class Limits:
 
 @dataclass(frozen=True)
 class Machine:
+    """A runner class: the most players its bot process carries, from a pilot, and the limits that judge a run."""
+
     name: str
+    max_players: int
     limits: Limits
 
     @classmethod

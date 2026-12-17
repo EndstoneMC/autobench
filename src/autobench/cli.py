@@ -142,6 +142,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     resolve = commands.add_parser("resolve", help=f"lock the latest versions an experiment runs in {LOCK_FILE}")
     resolve.add_argument("experiment")
+    resolve.add_argument("--machine", required=True)
     idle = commands.add_parser("idle", help="hold the server of each arm of an experiment idle and print its ticks")
     idle.add_argument("experiment")
     fly_parser = commands.add_parser("fly", help="fly every player of an experiment along a scenario's path")
@@ -156,6 +157,9 @@ def main() -> None:
     experiment = load_all(Experiment.load, Path("experiments"))[args.experiment]
     servers = load_all(Server.load, Path("servers"))
     if args.command == "resolve":
+        machine = load_all(Machine.load, Path("machines"))[args.machine]
+        if (most := max(experiment.parameters.players)) > machine.max_players:
+            raise SystemExit(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
         write_lock(lock(experiment, servers), LOCK_FILE)
         return
     if args.command == "idle":

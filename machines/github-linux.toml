@@ -1,3 +1,5 @@
+max-players = 20
+
 [limits]
 bot-cpu-share = 0.7
 loop-lag-p99-ms = 20
