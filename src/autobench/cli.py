@@ -1,15 +1,18 @@
 """The `autobench` command."""
 
 import argparse
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import psutil
 
 from autobench import metrics
-from autobench.model import Experiment, Server, load_all
+from autobench.bot import fleet
+from autobench.model import Experiment, FlightPath, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.sampler import Sample, Thread, sample, threads
 from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
@@ -17,6 +20,7 @@ from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, down
 LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
 RUNS = Path("runs")
+SERVER_PORT = 19132
 THREADS_SHOWN = 5
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
@@ -76,6 +80,49 @@ def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
         print(f"{arm.name} threads: " + ", ".join(f"{t.name} {spent[t] * 1000:.0f} ms" for t in busiest))
 
 
+def fly(
+    server: Server,
+    command: Sequence[str],
+    directory: Path,
+    parameters: Mapping[str, Any],
+    path: FlightPath,
+    machine: Machine,
+) -> list[Path]:
+    """Fly every player along `path` for the duration, placing each at the path's height, then stop the server."""
+    with Console(command, directory / "server", directory / "server.log") as console:
+        console.wait_for(READY_LINE, READY_TIMEOUT)
+        events = fleet.fly(
+            f"{fleet.outbound_address()}:{SERVER_PORT}",
+            parameters["players"],
+            machine,
+            server,
+            parameters["seed"],
+            parameters["view_distance"],
+            path,
+            parameters["duration"],
+            directory,
+            lambda bot: console.send(f"execute as b{bot} at @s run tp @s ~ {path.y} ~"),
+        )
+        if code := console.stop():
+            raise SystemExit(f"{server.name} exited with {code}")
+    return events
+
+
+def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, servers: Mapping[str, Server]) -> None:
+    """Fly the scenario's path with the most players and the first other levels on each arm; print the summaries."""
+    parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
+    parameters["players"] = max(experiment.parameters.players)
+    [path] = [phase.path for phase in scenario.phases if phase.path]
+    packages = read_lock(LOCK_FILE)
+    session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    for arm in experiment.arms:
+        server = servers[arm.server]
+        directory = session / arm.name
+        command = install(arm, server, parameters, packages, CACHE, directory)
+        events = fly(server, command, directory, parameters, path, machine)
+        print(f"{arm.name}: {json.dumps(fleet.summary(events))}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="autobench")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -83,6 +130,10 @@ def main() -> None:
     resolve.add_argument("experiment")
     idle = commands.add_parser("idle", help="hold the server of each arm of an experiment idle and print its ticks")
     idle.add_argument("experiment")
+    fly_parser = commands.add_parser("fly", help="fly every player of an experiment along a scenario's path")
+    fly_parser.add_argument("experiment")
+    fly_parser.add_argument("scenario")
+    fly_parser.add_argument("--machine", required=True)
     commands.add_parser("downloads", help=f"the file names of this platform's server downloads in {LOCK_FILE}")
     args = parser.parse_args()
     if args.command == "downloads":
@@ -92,5 +143,9 @@ def main() -> None:
     servers = load_all(Server.load, Path("servers"))
     if args.command == "resolve":
         write_lock(lock(experiment, servers), LOCK_FILE)
-    else:
+    elif args.command == "idle":
         hold_idle(experiment, servers)
+    else:
+        scenario = load_all(Scenario.load, Path("scenarios"))[args.scenario]
+        machine = load_all(Machine.load, Path("machines"))[args.machine]
+        fly_arms(experiment, scenario, machine, servers)
