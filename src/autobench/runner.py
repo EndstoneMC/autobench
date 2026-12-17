@@ -209,6 +209,8 @@ class Session:
                 )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
+                if f"{measured}.view-ready" in self.scenario.metrics:
+                    summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, begin / MS_PER_S)
             if self.scenario.mob:
                 expected = summaries["bots"]["flying"] * self.parameters["mobs_per_player"]
                 if (placed := summaries["bots"]["placed"]) != expected:

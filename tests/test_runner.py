@@ -94,3 +94,8 @@ def test_fleet_judges_hovering_bots_by_their_views_alone(tmp_path: Path) -> None
     assert judge(faults) is Status.PASSED
     _, faults = fleet.summary(hovering, 3, False, LIMITS)
     assert faults[Status.FAILED] == ["1 of 3 views never ready"]
+
+
+def test_view_ready_times_each_bot_s_first_ready_view_from_the_window_s_begin(tmp_path: Path) -> None:
+    views = [{"event": "view", "bot": bot, "t": t} for bot, t in ((0, 12.0), (1, 13.0), (0, 20.0), (2, 16.0))]
+    assert fleet.view_ready(write_events(tmp_path / "a.jsonl.gz", *views), 10.0) == {"p50": 3.0, "max": 6.0}

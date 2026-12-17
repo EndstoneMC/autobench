@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import importlib
 import json
+import statistics
 import time
 import urllib.request
 from collections import Counter
@@ -131,6 +132,17 @@ def fly(
             [],
         )
         return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
+
+
+def view_ready(events: Path, begin: float) -> dict[str, float]:
+    """Seconds from `begin` to each bot's first ready view: the median and the slowest, if any view was ready."""
+    with gzip.open(events, "rt", encoding="utf-8") as f:
+        first: dict[int, float] = {}
+        for line in map(json.loads, f):
+            if line["event"] == "view":
+                first.setdefault(line["bot"], line["t"] - begin)
+    seconds = list(first.values())
+    return {"p50": statistics.median(seconds), "max": max(seconds)} if seconds else {}
 
 
 def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[dict[str, Any], Faults]:
