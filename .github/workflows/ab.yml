@@ -1,6 +1,8 @@
 name: ab
 
 on:
+  push:
+    paths: [.github/workflows/ab.yml]
   workflow_call:
     inputs:
       head-artifact:
