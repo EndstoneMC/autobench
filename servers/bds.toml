@@ -15,5 +15,7 @@ emit-server-telemetry = false
 # Bots place themselves by their own /tp command, which needs cheats on.
 default-player-permission-level = "operator"
 allow-cheats = true
+# Bots send their path and ignore the server's physics; it accepts their position within this distance.
+player-position-acceptance-threshold = 8
 # Prints the tick probe's script console output.
 content-log-console-output-enabled = true
