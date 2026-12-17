@@ -2,28 +2,29 @@
 
 import asyncio
 import json
-import sys
+import math
 import time
 import uuid
+from collections import Counter, deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
-from typing import Any
+from typing import Any, TextIO
 
 import bedrock_protocol as bp
 import nethernet
 
-from autobench.bot.flight import Flight, yaw
+from autobench.bot.flight import FLY_ACCELERATION, Body, Flight, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
 from autobench.bot.view import View
 
-JOIN_TIMEOUT = 60
 TICK_SECONDS = 0.05
-FORWARD = bp.Vec2(x=0.0, y=1.0)
-STILL = bp.Vec2(x=0.0, y=0.0)
-# Sub-chunk y indices of each dimension's column: overworld, nether, the end.
-DIMENSION_SUB_CHUNKS = {0: range(-4, 20), 1: range(0, 8), 2: range(0, 16)}
+EYE_HEIGHT = 1.62
+OVERWORLD_SUB_CHUNKS = range(-4, 20)
+# Inputs kept to replay after a correction, which names a tick about one round trip back.
+REPLAY_TICKS = 100
 
 
 class Refused(Exception):
@@ -35,36 +36,52 @@ class Stage(StrEnum):
     CONNECT = "connect"
     LOGIN = "login"
     SPAWN = "spawn"
-    PLAY = "play"
+    PLACE = "place"
 
 
-def emit(event: str, **fields: Any) -> None:
-    """One JSON event line on stdout."""
-    sys.stdout.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
+class Events:
+    """JSON event lines written to `out`, one per event, stamped with the wall clock."""
+
+    def __init__(self, out: TextIO) -> None:
+        self.out = out
+
+    def __call__(self, event: str, **fields: Any) -> None:
+        self.out.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What every bot of a fleet shares: the server, its codec, the world and where events go."""
+
+    target: str
+    codec: ModuleType
+    version: str
+    seed: int
+    view_distance: int
+    join_timeout: float
+    emit: Events
+    spawned: Callable[[int], None]
+
+
+def vector(v: bp.Vec3) -> list[float]:
+    return [v.x, v.y, v.z]
 
 
 class Bot:
-    def __init__(
-        self,
-        index: int,
-        target: str,
-        codec: ModuleType,
-        version: str,
-        seed: int,
-        view_distance: int,
-        flight: Flight,
-    ) -> None:
+    def __init__(self, index: int, setup: Setup, flight: Flight) -> None:
         self.index = index
-        self.target = target
-        self.codec = codec
+        self.setup = setup
+        self.emit = setup.emit
+        self.codec = codec = setup.codec
         self.packets = {packet.__name__: packet for packet in codec.packets.values()}
         self.handlers: dict[int, tuple[type, Callable[[Any], None]]] = {
             packet.ID: (packet, handler)
             for name, packet in self.packets.items()
             if (handler := getattr(self, f"on_{name}", None))
         }
-        self.login = Login(f"b{index}", uuid.uuid5(uuid.NAMESPACE_OID, f"{seed}.{index}"), target, version)
-        self.view_distance = view_distance
+        self.login = Login(
+            f"b{index}", uuid.uuid5(uuid.NAMESPACE_OID, f"{setup.seed}.{index}"), setup.target, setup.version
+        )
         self.flight = flight
         self.framer = Framer()
         self.outbox: list[tuple[int, bytes]] = []
@@ -76,57 +93,70 @@ class Bot:
         self.deadline: asyncio.Timeout | None = None
         self.end = 0.0
         self.view: View | None = None
+        self.since = 0.0
         self.runtime_id = 0
-        self.pos = bp.Vec3()
+        self.body = Body(0.0, 0.0)
+        self.y = 0.0
         self.rot = bp.Vec2()
-        self.centre = bp.Vec3()
-        self.flown_from = 0.0
+        self.centre = (0.0, 0.0)
+        self.placed_tick: int | None = None
         self.tick = 0
+        self.inputs: deque[tuple[int, float, float, float, float]] = deque(maxlen=REPLAY_TICKS)
         self.flags: list[int] = []
         self.requested: dict[tuple[int, int], int] = {}
         self.disconnect: Any = None
-        self.counts = {"biome": 0, "corrections": 0, "teleports": 0, "sub_chunk_failures": 0}
+        self.counts: Counter[str] = Counter()
 
     def reach(self, stage: Stage) -> None:
         self.stage = stage
         self.stages[stage] = time.time()
 
-    def lose(self, cause: str, detail: str = "") -> None:
-        emit("lost", bot=self.index, stage=self.stage, cause=cause, detail=detail, stages=self.stages)
+    def lose(self, cause: str, error: nethernet.SessionError | None = None, detail: str = "") -> None:
+        self.emit(
+            "lost",
+            bot=self.index,
+            stage=self.stage,
+            cause=cause,
+            error=error and error.name,
+            detail=detail,
+            stages=self.stages,
+        )
 
     async def run(self, end: float) -> None:
-        """Join, then fly until loop time `end`; one join attempt, a loss ends the bot."""
+        """Join and get placed, then fly until loop time `end`; one join attempt, a loss ends the bot."""
         self.end = end
         self.live = True
         self.reach(Stage.START)
         try:
-            async with asyncio.timeout(JOIN_TIMEOUT) as self.deadline:
-                self.connection = await nethernet.connect(f"http://{self.target}", identity_signer=self.login.signer())
+            async with asyncio.timeout(self.setup.join_timeout) as self.deadline:
+                self.connection = await nethernet.connect(
+                    f"http://{self.setup.target}", identity_signer=self.login.signer()
+                )
                 self.reach(Stage.CONNECT)
                 self.send(self.packets["RequestNetworkSettingsPacket"](client_network_version=self.codec.VERSION))
                 await self.flush()
                 async with asyncio.TaskGroup() as self.tasks:
                     self.tasks.create_task(self.receive())
-                self.closed("")
+                self.closed(None)
         except* TimeoutError:
-            if self.stage is not Stage.PLAY:
+            if self.stage is not Stage.PLACE:
                 self.lose("timeout")
         except* nethernet.ConnectionFailed as failed:
-            self.lose("connect", str(failed.exceptions[0]))
+            self.lose("connect", failed.exceptions[0].error)
         except* Refused as refused:
-            self.lose("refused", str(refused.exceptions[0]))
+            self.lose("refused", detail=str(refused.exceptions[0]))
         except* nethernet.ConnectionClosed as closed:
-            self.closed(str(closed.exceptions[0]))
+            self.closed(closed.exceptions[0].error)
         finally:
             self.live = False
             if self.connection is not None:
                 await self.connection.close()
 
-    def closed(self, error: str) -> None:
+    def closed(self, error: nethernet.SessionError | None) -> None:
         if self.disconnect is None:
             self.lose("closed", error)
         else:
-            self.lose("disconnect", f"{self.disconnect.reason!r} {self.disconnect.messages!r}")
+            self.lose("disconnect", error, f"{self.disconnect.reason!r} {self.disconnect.messages!r}")
 
     async def receive(self) -> None:
         async for data in self.connection:
@@ -153,26 +183,27 @@ class Bot:
             await self.connection.send(self.framer.encode(batch))
 
     def send_input(self) -> None:
-        inputs = self.packets["PlayerAuthInputPacket"].InputData
-        dx, dz = self.flight.offset(time.time() - self.flown_from)
-        pos = bp.Vec3(x=self.centre.x + dx, y=self.centre.y, z=self.centre.z + dz)
-        delta = bp.Vec3(x=pos.x - self.pos.x, y=0.0, z=pos.z - self.pos.z)
-        move = STILL
-        if delta.x or delta.z:
-            move = FORWARD
-            self.flags.append(inputs.UP)
-            self.rot = bp.Vec2(x=0.0, y=yaw(delta.x, delta.z))
-        self.pos = pos
+        """One tick's input: hover until placed, then steer onto the path's position at the next tick."""
+        ax = az = 0.0
+        if self.placed_tick is not None:
+            dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
+            ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
+        self.body.step(ax, az)
+        self.inputs.append((self.tick, ax, az, self.body.x, self.body.z))
+        if accel := math.hypot(ax, az):
+            self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
+        move = bp.Vec2(x=0.0, y=accel / FLY_ACCELERATION)
         self.send(
             self.packets["PlayerAuthInputPacket"](
-                pos=pos,
+                pos=bp.Vec3(x=self.body.x, y=self.y, z=self.body.z),
                 rot=self.rot,
                 y_head_rot=self.rot.y,
-                pos_delta=delta,
+                pos_delta=bp.Vec3(x=self.body.vx, y=0.0, z=self.body.vz),
                 move=move,
                 raw_move_vector=move,
+                analog_move_vector=move,
                 input_data=self.flags,
-                input_mode=bp.InputMode.MOUSE,
+                input_mode=bp.InputMode.GAMEPAD,
                 play_mode=bp.ClientPlayMode.NORMAL,
                 new_interaction_model=bp.NewInteractionModel.CLASSIC,
                 client_tick=self.tick,
@@ -181,17 +212,29 @@ class Bot:
         self.flags = []
         self.tick += 1
 
-    def start_flight(self, pos: bp.Vec3) -> None:
-        """Fly the path from `pos`; the server lands a player it moves, so every start asks to fly."""
+    def request_flight(self) -> None:
+        """Ask to fly; the server lands a player it moves, so every teleport asks again."""
         ability = self.packets["RequestAbilityPacket"]
         self.send(ability(ability=bp.AbilitiesIndex.FLYING, value_type=ability.Type.BOOL, bool_=True))
         self.flags.append(self.packets["PlayerAuthInputPacket"].InputData.START_FLYING)
-        self.centre = self.pos = pos
-        self.flown_from = time.time()
 
     def stats(self) -> dict[str, Any]:
-        pos = [self.pos.x, self.pos.y, self.pos.z]
-        return {"bot": self.index, "stage": self.stage, "pos": pos, **self.counts, **self.view.take(time.time())}
+        """The interval since the last stats: counts, then the view's metrics; then start the next."""
+        now = time.time()
+        since, self.since = self.since, now
+        counts, self.counts = self.counts, Counter()
+        return {"bot": self.index, "since": since, **counts, **self.view.take(now)}
+
+    def place(self) -> None:
+        self.reach(Stage.PLACE)
+        self.placed_tick = self.tick
+        self.centre = (self.body.x, self.body.z)
+        self.deadline.reschedule(self.end)
+        self.emit("stats", **self.stats())
+        self.emit(
+            "flight", bot=self.index, tick=self.tick, centre=[self.body.x, self.y, self.body.z], stages=self.stages
+        )
+        self.report_ready(False)
 
     def on_NetworkSettingsPacket(self, packet: Any) -> None:
         self.framer.compress(packet.compression_algorithm, packet.compression_threshold)
@@ -210,18 +253,13 @@ class Bot:
             loading = bp.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
-            self.start_flight(self.pos)
+            self.request_flight()
             self.tasks.create_task(self.fly())
-            self.reach(Stage.PLAY)
-            self.deadline.reschedule(self.end)
-            emit("joined", bot=self.index, stages=self.stages, csg=self.view.csg)
-            self.report_ready(False)
+            self.setup.spawned(self.index)
         else:
             raise Refused(repr(packet.status))
 
     def on_ResourcePacksInfoPacket(self, packet: Any) -> None:
-        if packet.resource_packs:
-            raise RuntimeError("the server requires resource packs, which the bot does not download")
         response = self.packets["ResourcePackClientResponsePacket"]
         self.send(response(response=response.DownloadingFinished()))
 
@@ -231,13 +269,18 @@ class Bot:
 
     def on_StartGamePacket(self, packet: Any) -> None:
         self.runtime_id = packet.runtime_id
-        self.pos = packet.pos
         self.rot = packet.rot
-        self.view = View(packet.server_enabled_client_side_generation, time.time())
+        self.since = time.time()
+        self.view = View(packet.server_enabled_client_side_generation, self.since)
         loading = bp.ServerboundLoadingScreenPacketType.START_LOADING_SCREEN
         self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
-        radius = self.view_distance
+        radius = self.setup.view_distance
         self.send(self.packets["RequestChunkRadiusPacket"](chunk_radius=radius, max_chunk_radius=radius))
+
+    def on_RespawnPacket(self, packet: Any) -> None:
+        if packet.state == bp.PlayerRespawnState.READY_TO_SPAWN:
+            self.body = Body(packet.pos.x, packet.pos.z)
+            self.y = packet.pos.y
 
     def on_NetworkChunkPublisherUpdatePacket(self, packet: Any) -> None:
         listed = {(p.x, p.z) for p in packet.server_built_chunks}
@@ -247,7 +290,6 @@ class Bot:
 
     def on_LevelChunkPacket(self, packet: Any) -> None:
         if packet.is_client_biome_update:
-            self.counts["biome"] += 1
             return
         pos = (packet.pos.x, packet.pos.z)
         self.view.chunk(pos)
@@ -255,8 +297,7 @@ class Bot:
         if limit is None:
             self.deliver(pos)
             return
-        column = DIMENSION_SUB_CHUNKS[packet.dimension_id]
-        ys = column if limit < 0 else column[:limit]
+        ys = OVERWORLD_SUB_CHUNKS if limit < 0 else OVERWORLD_SUB_CHUNKS[:limit]
         self.requested[pos] = len(ys)
         offset = self.packets["SubChunkPacket"].SubChunkPosOffset
         self.send(
@@ -289,20 +330,59 @@ class Bot:
         self.report_ready(ready)
 
     def report_ready(self, was_ready: bool) -> None:
-        if self.stage is Stage.PLAY and self.view.ready and not was_ready:
-            emit("view", bot=self.index, area=len(self.view.area))
+        if self.stage is Stage.PLACE and self.view.ready and not was_ready:
+            self.emit("stats", **self.stats())
+            self.emit("view", bot=self.index, area=len(self.view.area))
 
     def on_MovePlayerPacket(self, packet: Any) -> None:
-        if packet.player_id != self.runtime_id:
-            return
+        """A teleport places the bot at the path's height; any other teleport or respawn resets it in place."""
         mode = bp.PlayerPositionModeComponent.PositionMode
-        if packet.reset_position in (mode.TELEPORT, mode.RESPAWN):
-            self.counts["teleports" if packet.reset_position == mode.TELEPORT else "corrections"] += 1
-            self.flags.append(self.packets["PlayerAuthInputPacket"].InputData.HANDLED_TELEPORT)
-            self.start_flight(packet.pos)
+        if packet.player_id != self.runtime_id or packet.reset_position not in (mode.TELEPORT, mode.RESPAWN):
+            return
+        self.flags.append(self.packets["PlayerAuthInputPacket"].InputData.HANDLED_TELEPORT)
+        self.request_flight()
+        placing = self.stage is Stage.SPAWN and packet.reset_position == mode.TELEPORT
+        if placing and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y:
+            self.body = Body(packet.pos.x, packet.pos.z)
+            self.y = packet.pos.y
+            self.place()
+            return
+        self.counts["resets"] += 1
+        self.emit(
+            "correction",
+            bot=self.index,
+            kind="reset",
+            tick=self.tick,
+            deviation=self.deviation(self.tick - 1, packet.pos),
+        )
+        self.body = Body(packet.pos.x, packet.pos.z)
+        self.y = packet.pos.y
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
+        """Take the server's state at the corrected tick and replay the inputs sent since."""
         self.counts["corrections"] += 1
+        self.emit(
+            "correction",
+            bot=self.index,
+            kind="prediction",
+            tick=packet.tick,
+            behind=self.tick - packet.tick,
+            deviation=self.deviation(packet.tick, packet.pos),
+            delta=vector(packet.pos_delta),
+            sent=[self.body.vx, 0.0, self.body.vz],
+        )
+        self.body = Body(packet.pos.x, packet.pos.z, packet.pos_delta.x, packet.pos_delta.z)
+        self.y = packet.pos.y
+        replayed = deque(((t, ax, az, x, z) for t, ax, az, x, z in self.inputs if t <= packet.tick), REPLAY_TICKS)
+        for t, ax, az, _, _ in [entry for entry in self.inputs if entry[0] > packet.tick]:
+            self.body.step(ax, az)
+            replayed.append((t, ax, az, self.body.x, self.body.z))
+        self.inputs = replayed
+
+    def deviation(self, tick: int, pos: bp.Vec3) -> list[float] | None:
+        """The server's position minus the one sent at `tick`, if that input is still kept."""
+        sent = [(x, z) for t, _, _, x, z in self.inputs if t == tick]
+        return [pos.x - sent[0][0], pos.y - self.y, pos.z - sent[0][1]] if sent else None
 
     def on_PacketViolationWarningPacket(self, packet: Any) -> None:
         raise RuntimeError(f"packet violation: {packet.violation_type!r} on packet {packet.violating_packet_id}")

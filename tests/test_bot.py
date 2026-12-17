@@ -2,14 +2,14 @@ import math
 
 import pytest
 
-from autobench.bot.flight import Flight, yaw
+from autobench.bot.flight import Body, Flight, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
 from autobench.model import FlightPath, PathKind
 
 SEED = 1
 
-LOOP = FlightPath(PathKind.LOOP, y=160, speed=10.92, radius=24.0)
+LOOP = FlightPath(PathKind.LOOP, y=160, speed=8.0, radius=24.0)
 
 
 def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
@@ -18,6 +18,14 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
     assert flight.offset(0) == pytest.approx((0, 0))
     assert flight.offset(period) == pytest.approx((0, 0), abs=1e-9)
     assert math.dist(flight.offset(period / 2), (0, 0)) == pytest.approx(2 * LOOP.radius)
+
+
+def test_body_steers_onto_the_loop_from_rest_and_stays_on_it() -> None:
+    flight = Flight.seeded(LOOP, SEED)
+    body = Body(0.0, 0.0)
+    for tick in range(1, 400):
+        body.step(*body.steer(*flight.offset(tick * 0.05)))
+    assert math.dist((body.x, body.z), flight.offset(399 * 0.05)) == pytest.approx(0, abs=1e-9)
 
 
 def test_yaw_faces_the_step() -> None:
@@ -63,8 +71,21 @@ def test_csg_view_waits_only_for_chunks_any_update_listed() -> None:
     view.update(0.0, (0, 0), 16, {(0, 0)})
     view.update(0.0, (0, 0), 16, {(1, 0)})
     assert view.fill == pytest.approx(0.6)
-    for pos in [(0, 0), (1, 0), (5, 5)]:
+    for pos in [(0, 0), (1, 0), (0, 1)]:
         view.chunk(pos)
         view.deliver(1.0, pos)
     assert view.ready
-    assert view.take(1.0)["unlisted"] == 1
+    view.update(2.0, (160, 0), 16, set())
+    assert view.take(2.0)["unlisted"] == 1
+
+
+def test_csg_latency_runs_from_view_entry_and_held_chunks_leave_with_the_view() -> None:
+    view = View(csg=True, since=0.0)
+    view.update(0.0, (0, 0), 16, set())
+    view.update(1.0, (0, 0), 16, {(0, 0)})
+    view.chunk((0, 0))
+    view.deliver(3.0, (0, 0))
+    assert view.take(3.0)["latencies"] == [3.0]
+    view.update(4.0, (64, 0), 16, set())
+    view.update(5.0, (0, 0), 16, set())
+    assert view.waiting == {(0, 0)}
