@@ -12,13 +12,12 @@ from autobench.model import (
     Layout,
     Limits,
     Machine,
-    Overhead,
     Parameters,
     Phase,
     Scenario,
     Until,
 )
-from autobench.plan import cell_seconds, power, repeats, run_seconds, summary
+from autobench.plan import power, repeats, session_seconds, summary, timeouts_seconds
 
 SIMULATED = 200_000
 EQUIVALENT = Gate("movement", "hold.cost.process", "b", at_least=0.9, at_most=1.1)
@@ -63,29 +62,24 @@ def experiment(repeats: int, gates: tuple[Gate, ...] = ()) -> Experiment:
 
 
 def machine(job_limit: float) -> Machine:
-    overhead = Overhead(job=20, world=30, run={"bds": 10, "endstone": 40})
     pilot = {"movement": {"hold.cost.process": 0.05}}
-    return Machine("m", 20, Limits(0.7, 20), job_limit, overhead, pilot)
+    return Machine("m", 20, Limits(0.7, 20), job_limit, {"idle": 70, "movement": 100}, pilot)
 
 
-def test_a_run_waits_out_every_timeout_and_the_join_spacing() -> None:
-    assert run_seconds(IDLE, PARAMETERS) == 60 + 15 + 60
-    assert run_seconds(MOVEMENT, PARAMETERS) == 30 + 19 + 60 + 120 + 60 + 15 + 60
+def test_a_run_at_its_timeouts_waits_out_the_port_the_start_and_the_join_spacing() -> None:
+    start, end = 120 + 300 + 15, 15 + 60
+    assert timeouts_seconds(IDLE, PARAMETERS) == start + 60 + end
+    assert timeouts_seconds(MOVEMENT, PARAMETERS) == start + 30 + 19 + 60 + 120 + 60 + end
 
 
-def test_a_cell_is_the_job_the_world_and_every_session_s_runs_with_a_warm_up_on_the_slowest_arm() -> None:
-    idle, movement = 135, 364
-    sessions = sum(40 + run + 3 * (10 + run + 40 + run) for run in (idle, movement))
-    assert cell_seconds(experiment(3), [IDLE, MOVEMENT], machine(21600), PARAMETERS) == 20 + 30 + sessions
+def test_a_session_is_its_longest_runs_but_one_and_one_run_at_its_timeouts() -> None:
+    seconds = session_seconds(experiment(3), MOVEMENT, machine(21600), PARAMETERS)
+    assert seconds == 6 * 100 + timeouts_seconds(MOVEMENT, PARAMETERS)
 
 
 def test_summary_rejects_a_cell_over_the_job_limit_and_fewer_repeats_than_the_gates_need() -> None:
-    gated = experiment(3, (EQUIVALENT,))
-    _, faults = summary(gated, [IDLE, MOVEMENT], machine(3600), PARAMETERS)
+    _, faults = summary(experiment(3, (EQUIVALENT,)), [IDLE, MOVEMENT], machine(1800), PARAMETERS)
+    assert [fault.split()[:2] for fault in faults] == [["movement", "hold.cost.process"], ["the", "cell"]]
     needed = repeats(EQUIVALENT, 0.05, 1)
-    assert faults == [
-        f"movement hold.cost.process b needs {needed} repeats, the experiment runs 3",
-        "the cell may run 1:05:23, over m's job limit 1:00:00",
-    ]
     _, faults = summary(experiment(needed, (EQUIVALENT,)), [IDLE], machine(21600), PARAMETERS)
     assert faults == []

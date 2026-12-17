@@ -10,8 +10,8 @@ from scipy import stats
 from autobench.bot.fleet import PING_TIMEOUT
 from autobench.compare import LEVEL
 from autobench.model import Experiment, Gate, Machine, Scenario
-from autobench.runner import PROBE_TIMEOUT
-from autobench.servers import STOP_TIMEOUT
+from autobench.runner import PORT_FREE_TIMEOUT, PROBE_TIMEOUT
+from autobench.servers import READY_TIMEOUT, STOP_TIMEOUT
 
 POWER = 0.8
 
@@ -34,10 +34,10 @@ def repeats(gate: Gate, sd: float, gates: int) -> int:
     return n
 
 
-def run_seconds(scenario: Scenario, parameters: Mapping[str, Any]) -> float:
-    """The longest a run of the scenario can take from its server's first tick to its exit: every wait at its
-    timeout."""
-    seconds = scenario.held(parameters["duration"]) + PROBE_TIMEOUT + STOP_TIMEOUT
+def timeouts_seconds(scenario: Scenario, parameters: Mapping[str, Any]) -> float:
+    """The longest a run of the scenario can take with every wait at its timeout."""
+    seconds = PORT_FREE_TIMEOUT + READY_TIMEOUT + PROBE_TIMEOUT + scenario.held(parameters["duration"])
+    seconds += PROBE_TIMEOUT + STOP_TIMEOUT
     if join := scenario.join:
         spacing = (parameters["players"] - 1) / join.rate if join.rate else 0
         seconds += PING_TIMEOUT + spacing + join.timeout + scenario.loading.timeout
@@ -47,18 +47,10 @@ def run_seconds(scenario: Scenario, parameters: Mapping[str, Any]) -> float:
 def session_seconds(
     experiment: Experiment, scenario: Scenario, machine: Machine, parameters: Mapping[str, Any]
 ) -> float:
-    """The longest a session can take: the warm-up run on the slowest arm, then every arm in every block."""
-    runs = [machine.overhead.run[arm.server] + run_seconds(scenario, parameters) for arm in experiment.arms]
-    return max(runs) + experiment.repeats * sum(runs)
-
-
-def cell_seconds(
-    experiment: Experiment, scenarios: Sequence[Scenario], machine: Machine, parameters: Mapping[str, Any]
-) -> float:
-    """The longest a CI cell, one job running a session of each scenario, can take."""
-    world = machine.overhead.world if any(scenario.pregen for scenario in scenarios) else 0
-    sessions = sum(session_seconds(experiment, scenario, machine, parameters) for scenario in scenarios)
-    return machine.overhead.job + world + sessions
+    """The longest a session can take: it stops at its first failed or crashed run, so every run but one takes at
+    most the machine's longest run of the scenario, and that one waits out every timeout."""
+    runs = 1 + experiment.repeats * len(experiment.arms)
+    return (runs - 1) * machine.longest_run[scenario.name] + timeouts_seconds(scenario, parameters)
 
 
 def clock(seconds: float) -> str:
@@ -83,7 +75,7 @@ def summary(
             faults.append(f"{' '.join(key)} needs {n} repeats, the experiment runs {experiment.repeats}")
     for scenario in scenarios:
         lines.append(f"{scenario.name}: at most {clock(session_seconds(experiment, scenario, machine, parameters))}")
-    cell = cell_seconds(experiment, scenarios, machine, parameters)
+    cell = sum(session_seconds(experiment, scenario, machine, parameters) for scenario in scenarios)
     lines.append(f"cell: at most {clock(cell)} of {clock(machine.job_limit)}")
     if cell > machine.job_limit:
         faults.append(f"the cell may run {clock(cell)}, over {machine.name}'s job limit {clock(machine.job_limit)}")

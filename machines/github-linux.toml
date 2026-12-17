@@ -6,12 +6,13 @@ job-limit = 21600
 bot-cpu-share = 0.7
 loop-lag-p99-ms = 20
 
-# Seconds measured on ci, at most: a job's setup before its first run, the pregenerated world's build, and a run's
-# install and start to its first tick by server, which includes waiting out the last run's sockets.
-[overhead]
-job = 20
-world = 20
-run = { bds = 65, endstone = 65 }
+# The longest passed run of each scenario on ci, in seconds, as run.json records it.
+[longest-run]
+idle = 74
+movement = 95
+join = 71
+join-pregen = 72
+mobs = 150
 
 # The sd of per-block log ratios of two bds arms, by scenario and metric: the within-session sd of bds runs in the
 # six ci sessions before any A/A, times the square root of 2.
