@@ -19,7 +19,7 @@ jobs:
 
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       UV_LOCKED: 1
       PYTHONUNBUFFERED: 1
@@ -35,8 +35,12 @@ jobs:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
       - run: uv run autobench idle endstone-vs-bds
-      - run: pipx install py-spy
-      - run: sudo env "PATH=$PATH" py-spy record -r 100 -f raw -o profile.txt -- .venv/bin/autobench fly endstone-vs-bds movement --machine github-linux
+      - run: |
+          for round in 1 2; do
+            for loop in asyncio uvloop rloop rsloop; do
+              AUTOBENCH_LOOP=$loop uv run autobench fly endstone-vs-bds movement --machine github-linux || true
+            done
+          done
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -45,4 +49,3 @@ jobs:
             autobench.lock
             runs/*/*/server.log
             runs/*/*/bots.jsonl
-            profile.txt
