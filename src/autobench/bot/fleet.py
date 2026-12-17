@@ -110,9 +110,12 @@ def fly(
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
-    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run."""
+    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run.
+
+    Bot health is judged while every bot flies: the join wave's handshakes saturate the process by design.
+    """
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
-    health = [line for line in lines if line["event"] == "health"]
+    health = [line for line in lines if line["event"] == "health" and line["bots"] == players]
     stats = [line for line in lines if line["event"] == "stats"]
     result = {
         "placed": sum(line["event"] == "flight" for line in lines),
@@ -120,8 +123,8 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "corrections": sum(line.get("corrections", 0) for line in stats),
         "resets": sum(line.get("resets", 0) for line in stats),
-        "share_max": max(line["share"] for line in health),
-        "lag_p99_ms_max": max(line["lag_p99_ms"] for line in health),
+        "share_max": max((line["share"] for line in health), default=0.0),
+        "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
     broken = []
     if result["placed"] < players:
