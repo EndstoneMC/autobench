@@ -26,6 +26,7 @@ OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
 PLACE_XZ = CHUNK_BLOCKS // 2
+FIXTURE_TAG = "autobench"
 
 
 class Refused(Exception):
@@ -74,7 +75,6 @@ class Setup:
     emit: Emit
     lags: list[float]
     surface: Mapping[tuple[int, int], int]
-    summons: set[tuple[int, int]]
     placed: set[int]
     strays: set[int]
 
@@ -273,8 +273,8 @@ class Bot:
         if self.setup.scenario.mob:
             for dx, dz in self.flight.around(self.setup.mobs):
                 x, z = math.floor(self.pos.x) + dx, math.floor(self.pos.z) + dz
-                self.setup.summons.add((x, z))
-                self.command(f"/summon {self.setup.scenario.mob} {x + 0.5} {self.setup.surface[x, z] + 1} {z + 0.5}")
+                at = f"{x + 0.5} {self.setup.surface[x, z] + 1} {z + 0.5}"
+                self.command(f"/summon {self.setup.scenario.mob} {at} 0 0 minecraft:entity_spawned {FIXTURE_TAG}")
         self.deadline.reschedule(None)
         self.settled.set()
         self.reach(Stage.HOVER if self.flight is None else Stage.FLY)
@@ -414,11 +414,9 @@ class Bot:
             self.placed()
 
     def on_AddActorPacket(self, packet: Any) -> None:
-        """A mob of the fixture's type in a column a bot summoned into is one it placed; any other type is a stray."""
-        if packet.actor_type != self.setup.scenario.mob:
-            self.setup.strays.add(packet.runtime_id)
-        elif (math.floor(packet.pos.x), math.floor(packet.pos.z)) in self.setup.summons:
-            self.setup.placed.add(packet.runtime_id)
+        """An actor with the fixtures' name tag is a mob a bot placed; any other actor is a stray."""
+        tagged = any(item.id == bp.ActorDataIDs.NAME and item.payload.value == FIXTURE_TAG for item in packet.data.data)
+        (self.setup.placed if tagged else self.setup.strays).add(packet.runtime_id)
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         deviation = self.deviation(packet, packet.tick)

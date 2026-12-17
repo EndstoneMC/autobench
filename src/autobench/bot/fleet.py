@@ -127,7 +127,6 @@ def fly(
             surface,
             set(),
             set(),
-            set(),
         )
         return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
 
