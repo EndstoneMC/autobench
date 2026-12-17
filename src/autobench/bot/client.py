@@ -27,6 +27,8 @@ OVERWORLD_SUB_CHUNKS = range(-4, 20)
 TELEPORT_SETTLE_TICKS = 2
 # Inputs kept to replay after a correction, which names a tick about one round trip back.
 REPLAY_TICKS = 100
+# Blocks a climbing bot heads out from where it was blocked, clear of a canopy over the spawn.
+CLEARANCE = 8
 
 
 class Refused(Exception):
@@ -112,6 +114,7 @@ class Bot:
         self.body = Body(0.0, 0.0, 0.0)
         self.rot = bp.Vec2()
         self.centre = (0.0, 0.0)
+        self.blocked = 0
         self.placed_tick: int | None = None
         self.tick = 0
         self.inputs: deque[Sent] = deque(maxlen=REPLAY_TICKS)
@@ -200,17 +203,16 @@ class Bot:
             await self.connection.send(self.framer.encode(batch))
 
     def send_input(self) -> None:
-        """One tick's input: once settled after a teleport, climb to the path's height, then steer along the path."""
+        """One tick's input: once settled after a teleport, climb out to the path's height, then steer along it."""
         ax = az = 0.0
         ascend = False
         if self.tick >= self.teleported_tick + TELEPORT_SETTLE_TICKS:
-            if self.placed_tick is None:
-                ascend = self.body.y - EYE_HEIGHT < self.flight.path.y
-                if not ascend:
-                    self.place()
-            if self.placed_tick is not None:
-                dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
-                ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
+            if self.placed_tick is None and self.body.y - EYE_HEIGHT >= self.flight.path.y:
+                self.place()
+            ascend = self.placed_tick is None
+            flown = 0 if self.placed_tick is None else self.tick + 1 - self.placed_tick
+            dx, dz = self.flight.offset(flown * TICK_SECONDS)
+            ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
         self.body = self.body.step(ax, az, ascend)
         self.inputs.append(Sent(self.tick, ax, az, ascend, self.body))
         if ascend:
@@ -256,7 +258,6 @@ class Bot:
     def place(self) -> None:
         self.reach(Stage.PLACE)
         self.placed_tick = self.tick
-        self.centre = (self.body.x, self.body.z)
         self.deadline.reschedule(self.end)
         centre = [self.body.x, self.body.y, self.body.z]
         self.setup.emit("flight", bot=self.index, tick=self.placed_tick, centre=centre, stages=self.stages)
@@ -307,6 +308,12 @@ class Bot:
     def on_RespawnPacket(self, packet: Any) -> None:
         if packet.state == bp.PlayerRespawnState.READY_TO_SPAWN:
             self.body = Body(packet.pos.x, packet.pos.y, packet.pos.z)
+            self.climb_out(packet.pos)
+
+    def climb_out(self, pos: bp.Vec3) -> None:
+        """Head the climb out from `pos` along the heading, a quarter turn further for each block met on the way."""
+        heading = self.flight.heading + self.blocked * math.pi / 2
+        self.centre = (pos.x + CLEARANCE * math.cos(heading), pos.z + CLEARANCE * math.sin(heading))
 
     def on_NetworkChunkPublisherUpdatePacket(self, packet: Any) -> None:
         listed = {(p.x, p.z) for p in packet.server_built_chunks}
@@ -376,11 +383,16 @@ class Bot:
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         """Take the server's state at the corrected tick and replay the inputs sent since.
 
-        A correction of a tick before the last teleport only repeats the teleport the bot has acknowledged.
+        A correction of a tick before the last teleport only repeats the teleport the bot has acknowledged. One in
+        the climb is a block the bot does not model, so the climb turns; only corrections in flight count.
         """
         if packet.tick < self.teleported_tick:
             return
-        self.counts["corrections"] += 1
+        if self.stage is Stage.PLACE:
+            self.counts["corrections"] += 1
+        else:
+            self.blocked += 1
+            self.climb_out(packet.pos)
         deviation = self.deviation(packet, packet.tick)
         self.setup.emit("correction", bot=self.index, kind="prediction", tick=packet.tick, deviation=deviation)
         self.body = Body.at(packet.pos, packet.pos_delta)
