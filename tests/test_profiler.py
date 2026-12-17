@@ -4,18 +4,32 @@ from pathlib import Path
 import pytest
 
 from autobench.metrics import Tick
-from autobench.profiler import PERIOD_MS, PROT_EXEC, RECORD_MMAP2, THREAD_ENTRY, Stack, attribute, fix_mappings
+from autobench.profiler import (
+    EH_FRAME_HDR,
+    PAGE,
+    PERIOD_MS,
+    PROT_EXEC,
+    PT_GNU_EH_FRAME,
+    PT_LOAD,
+    RECORD_MMAP2,
+    THREAD_ENTRY,
+    Names,
+    Stack,
+    attribute,
+    fix_mappings,
+)
 
 
-def elf(path: Path, *segments: tuple[int, int, int]) -> Path:
-    """An ELF header and its LOAD segments, each (file offset, vaddr, file size)."""
+def elf(path: Path, *segments: tuple[int, int, int, int], payload: bytes = b"") -> Path:
+    """An ELF header, its program headers, each (kind, file offset, vaddr, file size), and `payload` after them."""
     header = bytearray(64)
     struct.pack_into("<Q", header, 0x20, 64)
     struct.pack_into("<HH", header, 0x36, 56, len(segments))
     table = b"".join(
-        struct.pack("<IIQQQQQQ", 1, 5, offset, vaddr, vaddr, size, size, 0x1000) for offset, vaddr, size in segments
+        struct.pack("<IIQQQQQQ", kind, 5, offset, vaddr, vaddr, size, size, PAGE)
+        for kind, offset, vaddr, size in segments
     )
-    path.write_bytes(header + table)
+    path.write_bytes(header + table + payload)
     return path
 
 
@@ -42,7 +56,7 @@ def pgoffs(path: Path) -> list[int]:
 
 
 def test_fix_mappings_moves_the_page_offset_of_an_executable_mapping_to_its_segment_s_vaddr(tmp_path: Path) -> None:
-    binary = elf(tmp_path / "bedrock_server", (0, 0, 0x3000), (0x3580, 0x4580, 0x8000))
+    binary = elf(tmp_path / "bedrock_server", (PT_LOAD, 0, 0, 0x3000), (PT_LOAD, 0x3580, 0x4580, 0x8000))
     data = perf_data(
         tmp_path / "perf.data",
         mmap2(0x3000, PROT_EXEC, str(binary)),
@@ -77,3 +91,20 @@ def test_attribute_counts_each_named_function_once_per_sample_in_each_whole_tick
     assert profile["functions"]["send"]["se"] == pytest.approx(PERIOD_MS * (4 / 3) ** 0.5 / 3**0.5)
     assert profile["unwound"] == pytest.approx(5 / 6)
     assert profile["named"] == pytest.approx(4 / 5)
+
+
+def test_names_name_functions_only_in_a_binary_where_every_function_of_the_table_starts_one(tmp_path: Path) -> None:
+    starts = (0x2000, 0x2100, 0x2200)
+    at = 64 + 56
+    table = b"".join(struct.pack("<ii", start - 0x1000, 0) for start in starts)
+    hdr = EH_FRAME_HDR + struct.pack("<iI", 0, len(starts)) + table
+    binary = str(elf(tmp_path / "bedrock_server", (PT_GNU_EH_FRAME, at, 0x1000, len(hdr)), payload=hdr))
+    names = Names({0x2100: "_ZN5Level4tickEv", 0x2200: "_ZN5Level7_subTickEv"})
+    assert [names(binary, vaddr) for vaddr in (0x2000, 0x2100, 0x21FF, 0x2250)] == [
+        None,
+        "_ZN5Level4tickEv",
+        "_ZN5Level4tickEv",
+        "_ZN5Level7_subTickEv",
+    ]
+    assert Names({0x2180: "_ZN5Level4tickEv"})(binary, 0x2190) is None
+    assert names("[kernel.kallsyms]", 0x2100) is None

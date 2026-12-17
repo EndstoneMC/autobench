@@ -44,6 +44,15 @@ def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pyte
     assert [p.name for p in resolve.lock(experiment, servers)].count("bds") == 1
 
 
+def test_lock_adds_endstone_s_symbols_when_an_arm_profiles(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(resolve, "resolve", lambda name, spec: [Package(name, "1", "u")])
+    monkeypatch.setattr(resolve, "endstone_symbols", lambda name: Package(name, "0.11.18"))
+    root = Path(__file__).parent.parent
+    experiment = Experiment.load(root / "experiments" / "profiled-vs-bds.toml")
+    servers = load_all(Server.load, root / "servers")
+    assert [p.name for p in resolve.lock(experiment, servers)] == ["bds", "profiled", "symbols"]
+
+
 def test_a_wheel_source_locks_its_wheel(tmp_path: Path) -> None:
     installs = tmp_path / "endstone-0.12.0.dev3-cp313-cp313-manylinux_2_31_x86_64.whl"
     installs.write_bytes(b"wheel")
