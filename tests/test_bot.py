@@ -63,7 +63,7 @@ def test_view_counts_fill_latency_and_expiry() -> None:
     view.update(4.0, (16, 0), 16, set())
     interval = view.take(4.0)
     assert interval["fill_s"] == pytest.approx(2 * 0.8)
-    assert interval["latencies"] == [2.0] * 4 + [0.0]
+    assert interval["latencies"] == [2.0] * 4
     assert interval["expired"] == 1
     assert interval["unique"] == interval["chunks"] == 4
 

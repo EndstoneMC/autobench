@@ -65,8 +65,6 @@ class View:
         centre = (position[0] // CHUNK_BLOCKS, position[1] // CHUNK_BLOCKS)
         area = disc(centre, radius // CHUNK_BLOCKS)
         self.expired += len(self.waiting.keys() - area)
-        self.latencies += [0.0] * len((area - self.area) & self.held)
-        self.held &= area
         self.listed |= listed
         self.waiting = {
             p: self.waiting.get(p, now) for p in area if p not in self.held and (not self.csg or p in self.listed)
@@ -98,6 +96,7 @@ class View:
             "area": len(self.area),
             "listed": len(self.listed & self.area),
             "waiting": len(self.waiting),
+            "unreceived": len(self.area - self.held),
             "unique": len(self.seen),
             "chunks": self.chunks,
         }
