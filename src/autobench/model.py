@@ -26,8 +26,6 @@ class Layout(StrEnum):
 
 class PathKind(StrEnum):
     LOOP = "loop"
-    LINE = "line"
-    HOVER = "hover"
 
 
 def snake(table: Mapping[str, Any]) -> dict[str, Any]:

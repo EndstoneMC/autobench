@@ -20,12 +20,6 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
     assert math.dist(flight.offset(period / 2), (0, 0)) == pytest.approx(2 * LOOP.radius)
 
 
-def test_line_moves_at_speed_and_hover_stays() -> None:
-    line = Flight.seeded(FlightPath(PathKind.LINE, y=160, speed=10.0), SEED)
-    assert math.dist(line.offset(2), (0, 0)) == pytest.approx(20)
-    assert Flight.seeded(FlightPath(PathKind.HOVER, y=160), SEED).offset(5) == (0, 0)
-
-
 def test_yaw_faces_the_step() -> None:
     assert yaw(0, 1) == 0
     assert yaw(-1, 0) == 90
