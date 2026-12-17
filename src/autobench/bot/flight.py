@@ -46,14 +46,16 @@ class Body:
         scale = min(1.0, FLY_ACCELERATION / (math.hypot(ax, az) or 1.0))
         return ax * scale, az * scale
 
-    def step(self, ax: float, az: float) -> None:
-        """One tick: accelerate, move, then lose speed to air friction."""
+    def step(self, ax: float, az: float) -> tuple[float, float]:
+        """One tick: accelerate, move, then lose speed to air friction; returns the move."""
         self.vx += ax
         self.vz += az
+        move = self.vx, self.vz
         self.x += self.vx
         self.z += self.vz
         self.vx *= AIR_FRICTION
         self.vz *= AIR_FRICTION
+        return move
 
 
 def yaw(dx: float, dz: float) -> float:
