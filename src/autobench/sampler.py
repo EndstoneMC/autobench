@@ -1,4 +1,4 @@
-"""CPU of a server's process tree, its tick thread and the machine, from Linux's exact counters."""
+"""CPU and memory of a server's process tree, CPU of its tick thread and the machine, from Linux's exact counters."""
 
 import threading
 import time
@@ -13,11 +13,12 @@ SAMPLE_SECONDS = 1
 
 
 class Sample(NamedTuple):
-    """CPU ms at wall clock `ms` of the server, its tick thread and the machine."""
+    """CPU ms at wall clock `ms` of the server, its tick thread and the machine, and the server's resident bytes."""
 
     ms: int
     process: float
     thread: float | None
+    rss: int
     steal: float
     cpu: float
 
@@ -65,10 +66,12 @@ def sample(root: psutil.Process, thread: Thread | None) -> Sample:
     machine = psutil.cpu_times()
     # Guest time is already counted in user and nice.
     total = sum(machine) - machine.guest - machine.guest_nice
+    processes = tree(root)
     return Sample(
         time.time_ns() // NS_PER_MS,
-        sum(map(process_cpu, tree(root))),
+        sum(map(process_cpu, processes)),
         thread and thread_cpu(thread),
+        sum(process.memory_info().rss for process in processes),
         machine.steal * MS_PER_S,
         total * MS_PER_S,
     )

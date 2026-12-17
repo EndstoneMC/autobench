@@ -89,7 +89,7 @@ def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tupl
 
 
 def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end: int) -> dict[str, Any]:
-    """Tick timing, server cost and steal between the first and last sample in [start, end] ms."""
+    """Tick timing, server cost, peak memory and steal between the first and last sample in [start, end] ms."""
     inside = [sample for sample in samples if start <= sample.ms <= end]
     first, last = inside[0], inside[-1]
     window = metrics.within(ticks, first.ms, last.ms)
@@ -105,6 +105,7 @@ def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end:
             "process": metrics.cost(first.process, last.process, window),
             "tick": None if first.thread is None else metrics.cost(first.thread, last.thread, window),
         },
+        "rss": max(sample.rss for sample in inside),
         "steal": (last.steal - first.steal) / (last.cpu - first.cpu),
     }
 
