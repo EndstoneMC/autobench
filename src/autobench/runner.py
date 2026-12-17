@@ -185,8 +185,15 @@ class Session:
             try:
                 start(console)
                 root = psutil.Process(console.process.pid)
+                cpu: dict[float, float] = {}
                 with Sampler(root, named(root, server.tick_thread), samples) as sampler:
-                    ends = act(self.scenario, self.parameters, events, lambda: sampler.mark().ms / MS_PER_S)
+
+                    def mark() -> float:
+                        at = sampler.mark().ms / MS_PER_S
+                        cpu[at] = time.process_time()
+                        return at
+
+                    ends = act(self.scenario, self.parameters, events, mark)
                 samples.sort()
                 measured, begin, end = window(self.scenario.phases, *ends)
                 console.wait(
@@ -205,13 +212,15 @@ class Session:
             if events.exists():
                 flies = self.scenario.path is not None
                 mobs = self.parameters["mobs_per_player"] if self.scenario.mob else 0
+                span = (begin / MS_PER_S, end / MS_PER_S)
+                share = (cpu[span[1]] - cpu[span[0]]) / (span[1] - span[0])
                 summaries["bots"], bot_faults = fleet.summary(
-                    events, self.parameters["players"], flies, mobs, self.machine.limits
+                    events, self.parameters["players"], flies, mobs, self.machine.limits, span, share
                 )
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
                 if f"{measured}.view-ready" in self.scenario.metrics:
-                    summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, begin / MS_PER_S)
+                    summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, span[0])
         record = {
             **header,
             "run": {"id": run.id, "block": run.block},

@@ -46,22 +46,19 @@ def ping(target: str) -> dict[str, Any]:
 
 
 class Health:
-    """The bot process's share of a core and its event-loop lag per interval."""
+    """The bot event loop's lag per interval."""
 
     def __init__(self, lags: list[float]) -> None:
         self.since = time.time()
-        self.cpu = time.process_time()
         self.lags = lags
 
     def take(self) -> dict[str, float]:
         since, self.since = self.since, time.time()
-        cpu, self.cpu = self.cpu, time.process_time()
         lags = self.lags.copy()
         self.lags.clear()
         p99 = percentile(lags, LAG_PERCENTILE) if len(lags) > 1 else 0.0
         return {
             "since": since,
-            "share": (self.cpu - cpu) / (self.since - since),
             "lag_p99_ms": p99 * 1000,
             "lag_max_ms": max(lags, default=0.0) * 1000,
         }
@@ -145,11 +142,19 @@ def view_ready(events: Path, begin: float) -> dict[str, float]:
     return {"p50": statistics.median(seconds), "max": max(seconds)} if seconds else {}
 
 
-def summary(events: Path, players: int, flies: bool, mobs: int, limits: Limits) -> tuple[dict[str, Any], Faults]:
-    """Flying bots, losses, ready views, placed mobs, path tracking, corrections and bot health; and the faults."""
+def summary(
+    events: Path, players: int, flies: bool, mobs: int, limits: Limits, window: tuple[float, float], share: float
+) -> tuple[dict[str, Any], Faults]:
+    """Flying bots, losses, ready views, placed mobs, path tracking, corrections, the bots' `share` of a core and
+    their loop lag in the measured `window`; and the faults."""
     with gzip.open(events, "rt", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
-    health = [line for line in lines if line["event"] == "health" and line["bots"]]
+    begin, end = window
+    health = [
+        line
+        for line in lines
+        if line["event"] == "health" and line["bots"] and line["since"] < end and line["t"] > begin
+    ]
     stats = [line for line in lines if line["event"] == "stats"]
     losses = [line for line in lines if line["event"] == "lost"]
     path = [distance for line in stats for distance in line["path"]]
@@ -166,7 +171,7 @@ def summary(events: Path, players: int, flies: bool, mobs: int, limits: Limits) 
         "tracked": len({line["bot"] for line in stats if line["path"]}),
         "path_max": max(path, default=0.0),
         "path_p99": percentile(path, PATH_PERCENTILE) if len(path) > 1 else 0.0,
-        "share_max": max((line["share"] for line in health), default=0.0),
+        "share": share,
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
     failed = []
@@ -187,8 +192,8 @@ def summary(events: Path, players: int, flies: bool, mobs: int, limits: Limits) 
         invalid.append(f"placed {result['placed']} of {expected} mobs")
     if result["rejected"]:
         invalid.append(f"{result['rejected']} bots sent a packet the server rejected")
-    if result["share_max"] > limits.bot_cpu_share:
-        invalid.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
+    if share > limits.bot_cpu_share:
+        invalid.append(f"bot cpu share {share:.2f} over {limits.bot_cpu_share}")
     if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:
         invalid.append(f"loop lag p99 {result['lag_p99_ms_max']:.0f} ms over {limits.loop_lag_p99_ms}")
     return result, {Status.FAILED: failed, Status.INVALID: invalid}
