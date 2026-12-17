@@ -30,6 +30,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.17
       - id: cpu
         continue-on-error: ${{ github.job != 'attempt-12' }}
         run: uv run autobench cpu --machine github-linux

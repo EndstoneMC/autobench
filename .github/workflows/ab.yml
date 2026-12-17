@@ -35,6 +35,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.17
       - if: inputs.head-artifact
         uses: actions/download-artifact@v8.0.2
         with:
@@ -80,6 +82,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.17
       - uses: actions/download-artifact@v8.0.2
         with:
           name: autobench-endstone-ab-all

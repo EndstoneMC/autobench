@@ -25,6 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.17
       - run: uv run autobench resolve "$EXPERIMENT" --machine github-linux
       - id: scenarios
         run: |
@@ -59,6 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.17
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: autobench-${{ inputs.experiment }}-*
