@@ -56,14 +56,16 @@ class Stage(StrEnum):
     PLACE = "place"
 
 
-class Events:
-    """JSON event lines written to `out`, one per event, stamped with the wall clock."""
+type Emit = Callable[..., None]
 
-    def __init__(self, out: TextIO) -> None:
-        self.out = out
 
-    def __call__(self, event: str, **fields: Any) -> None:
-        self.out.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
+def emitter(out: TextIO) -> Emit:
+    """Write each event to `out` as one JSON line, stamped with the wall clock."""
+
+    def emit(event: str, **fields: Any) -> None:
+        out.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
+
+    return emit
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ class Setup:
     seed: int
     view_distance: int
     join_timeout: float
-    emit: Events
+    emit: Emit
 
 
 def vector(v: bp.Vec3) -> list[float]:

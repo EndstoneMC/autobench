@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from autobench.bot.client import TICK_SECONDS, Bot, Events, Setup
+from autobench.bot.client import TICK_SECONDS, Bot, Emit, Setup, emitter
 from autobench.bot.flight import Flight
 from autobench.model import FlightPath, Limits
 
@@ -60,7 +60,7 @@ class Health:
         }
 
 
-def report(emit: Events, bots: list[Bot], health: Health) -> None:
+def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     live = [bot for bot in bots if bot.live and bot.view is not None]
     for bot in live:
         emit("stats", **bot.stats())
@@ -105,7 +105,7 @@ def fly(
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
-        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out))
+        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, emitter(out))
         asyncio.run(fly_all(setup, players, path, seconds))
 
 
