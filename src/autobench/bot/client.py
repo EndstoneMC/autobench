@@ -203,7 +203,7 @@ class Bot:
                 raw_move_vector=move,
                 analog_move_vector=move,
                 input_data=self.flags,
-                input_mode=bp.InputMode.GAMEPAD,
+                input_mode=bp.InputMode.GAME_PAD,
                 play_mode=bp.ClientPlayMode.NORMAL,
                 new_interaction_model=bp.NewInteractionModel.CLASSIC,
                 client_tick=self.tick,
