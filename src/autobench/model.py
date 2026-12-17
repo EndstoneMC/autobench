@@ -129,9 +129,6 @@ class Experiment:
 class Limits:
     bot_cpu_share: float
     loop_lag_p99_ms: float
-    foreign_load_cores: float
-    steal_share: float
-    mhz_tolerance: float
 
 
 @dataclass(frozen=True)
