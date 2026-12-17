@@ -21,42 +21,16 @@ jobs:
       - run: uv run pytest
       - run: uv run autobench resolve endstone-vs-bds --machine github-linux
 
-  bench:
-    strategy:
-      fail-fast: false
-      matrix:
-        experiment: [endstone-vs-bds, bds-vs-bds]
+  smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
     env:
       UV_LOCKED: 1
       PYTHONUNBUFFERED: 1
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run autobench resolve ${{ matrix.experiment }} --machine github-linux
-      - run: uv run autobench plan ${{ matrix.experiment }} --machine github-linux
-      # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
-      - id: downloads
-        run: echo "files=$(uv run autobench downloads)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6.1.0
+      - run: uv run autobench resolve smoke --machine github-linux
+      - uses: ./.github/actions/cell
         with:
-          path: cache
-          key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
-      - id: world
-        run: echo "key=$(uv run autobench world ${{ matrix.experiment }})" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6.1.0
-        with:
-          path: worlds/${{ steps.world.outputs.key }}
-          key: world-${{ steps.world.outputs.key }}
-      - run: uv run autobench run ${{ matrix.experiment }} --machine github-linux
-      - if: ${{ !cancelled() }}
-        shell: bash
-        run: uv run autobench compare results/*/ | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: ${{ matrix.experiment }}
-          path: |
-            autobench.lock
-            results
+          experiment: smoke

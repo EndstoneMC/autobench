@@ -1,0 +1,41 @@
+name: cell
+description: Run the sessions of an experiment's cell on the locked versions and upload them.
+
+inputs:
+  experiment:
+    description: The experiment the cell belongs to.
+    required: true
+  scenario:
+    description: The cell's one scenario; every scenario of the experiment when empty.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: uv run autobench plan ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
+    # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
+    - id: downloads
+      shell: bash
+      run: echo "files=$(uv run autobench downloads)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6.1.0
+      with:
+        path: cache
+        key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
+    - id: world
+      shell: bash
+      run: echo "key=$(uv run autobench world ${{ inputs.experiment }})" >> "$GITHUB_OUTPUT"
+    - if: steps.world.outputs.key
+      uses: actions/cache@v6.1.0
+      with:
+        path: worlds/${{ steps.world.outputs.key }}
+        key: world-${{ steps.world.outputs.key }}
+    - shell: bash
+      run: uv run autobench run ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
+    - if: always()
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: autobench-${{ inputs.experiment }}-${{ inputs.scenario || 'all' }}
+        path: |
+          autobench.lock
+          results
