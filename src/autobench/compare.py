@@ -122,6 +122,10 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     if len(entries) > 1:
         raise ValueError(f"sessions of {len(entries)} experiment files")
     [entry] = entries.values()
+    cpus = {run["machine"]["cpu"] for session in runs.values() for run in session}
+    if len(cpus) > 1:
+        raise ValueError(f"sessions on {len(cpus)} CPU models: {sorted(cpus)}")
+    [cpu] = cpus
     registered(EXPERIMENTS, entry)
     experiment = Experiment.load(EXPERIMENTS / f"{entry['name']}.toml")
     names = [arm.name for arm in experiment.arms]
@@ -136,7 +140,6 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
             {
                 "scenario": scenario.name,
                 "session": directory.name,
-                "cpu": session[0]["machine"]["cpu"],
                 "blocks": len(blocks(session)),
                 "statuses": {name: dict(counts) for name, counts in statuses.items()},
             }
@@ -149,10 +152,11 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     for gate in experiment.gates:
         sides = {name: faults.get(gate.scenario, {}).get(name, 0) for name in (gate.arm, experiment.baseline)}
         logs = found.get((gate.scenario, gate.metric, gate.arm), ())
-        gates.append(asdict(gate) | {"reasons": check(gate, logs, sides, experiment.repeats)})
+        gates.append(asdict(gate) | {"cpu": cpu, "reasons": check(gate, logs, sides, experiment.repeats)})
     return {
         "experiment": entry | {"question": experiment.question},
         "baseline": experiment.baseline,
+        "cpu": cpu,
         "level": LEVEL,
         "sessions": summaries,
         "comparisons": [
@@ -172,8 +176,8 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
 
 METHOD = """\
 - Unit: a block, which runs every arm once, in a random order, on one runner VM. Each arm's ratio to the baseline
-  is taken within a block, so the pairing controls for the VM's CPU, which differs between hosted jobs; no run is
-  filtered by CPU, and a ratio describes the VM it ran on.
+  is taken within a block, so the pairing controls for the VM. The ratio differs between CPU models, so one report
+  holds one CPU model and its verdicts hold for that model.
 - Estimate: the geometric mean of the per-block ratios. Interval: {level:.0%} t interval on the mean log ratio,
   df = blocks - 1, back-transformed.
 - Assumptions: the per-block log ratios are independent and normal with one variance; every run is a fresh server
@@ -204,30 +208,31 @@ def markdown(result: Mapping[str, Any]) -> str:
     lines = [
         f"# {experiment['name']}: {passed} of {len(gates)} gates passed",
         "",
-        f"{experiment['question']} Experiment file sha256 `{experiment['sha256']}`; baseline `{result['baseline']}`.",
+        f"{experiment['question']} Experiment file sha256 `{experiment['sha256']}`; baseline `{result['baseline']}`; "
+        f"CPU {result['cpu']}.",
         "",
         "## Method",
         "",
         METHOD.format(level=level, tail=(1 - level) / 2),
         "## Sessions",
         "",
-        *table("scenario", "CPU", "blocks", "runs by status"),
+        *table("scenario", "blocks", "runs by status"),
     ]
     for session in result["sessions"]:
         statuses = "; ".join(
             f"{arm}: " + ", ".join(f"{count} {status}" for status, count in counts.items())
             for arm, counts in session["statuses"].items()
         )
-        lines.append(row(session["scenario"], session["cpu"], session["blocks"], statuses))
+        lines.append(row(session["scenario"], session["blocks"], statuses))
     lines += ["", f"## Ratios to {result['baseline']}", ""]
     lines += table("scenario", "metric", "arm", "ratio", f"{level:.0%} interval", "blocks")
     for c in result["comparisons"]:
         bounds = c["interval"]
         estimate = [f"{bounds['ratio']:.3f}", f"{bounds['low']:.3f} to {bounds['high']:.3f}"] if bounds else ["", ""]
         lines.append(row(c["scenario"], c["metric"], c["arm"], *estimate, len(c["ratios"])))
-    lines += ["", "## Gates", "", *table("scenario", "metric", "arm", "at least", "at most", "verdict")]
+    lines += ["", "## Gates", "", *table("scenario", "metric", "arm", "CPU", "at least", "at most", "verdict")]
     for gate in gates:
         verdict = "; ".join(gate["reasons"]) or "passed"
         bounds = (gate[bound] or "" for bound in ("at_least", "at_most"))
-        lines.append(row(gate["scenario"], gate["metric"], gate["arm"], *bounds, verdict))
+        lines.append(row(gate["scenario"], gate["metric"], gate["arm"], gate["cpu"], *bounds, verdict))
     return "\n".join(lines) + "\n"
