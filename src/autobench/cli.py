@@ -40,13 +40,17 @@ def command() -> None:
     run = commands.add_parser("run", help="run a session of an experiment's arms in each of its scenarios")
     run.add_argument("experiment")
     run.add_argument("--machine", required=True)
+    run.add_argument("--scenario", help="run this scenario only")
     plan = commands.add_parser("plan", help="the repeats an experiment's gates need and the longest its job can run")
     plan.add_argument("experiment")
     plan.add_argument("--machine", required=True)
+    plan.add_argument("--scenario", help="plan a cell of this scenario only")
     compare = commands.add_parser("compare", help="compare a run's sessions with their experiment's gates")
     compare.add_argument("sessions", nargs="+", type=Path)
     model = commands.add_parser("cpu", help="print this runner's CPU model and fail unless it is the machine's")
     model.add_argument("--machine", required=True)
+    listed = commands.add_parser("scenarios", help="an experiment's scenarios as a JSON array")
+    listed.add_argument("experiment")
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
     world = commands.add_parser("world", help="the cache key of an experiment's pregenerated world, if it has one")
     world.add_argument("experiment")
@@ -70,6 +74,9 @@ def command() -> None:
         print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.url and p.url.endswith(".zip")})))
         return
     experiment = load_all(Experiment.load, EXPERIMENTS)[args.experiment]
+    if args.command == "scenarios":
+        print(json.dumps(experiment.scenarios))
+        return
     servers = load_all(Server.load, SERVERS)
     if args.command == "resolve":
         machine = load_all(Machine.load, MACHINES)[args.machine]
@@ -79,11 +86,12 @@ def command() -> None:
         return
     known = load_all(Scenario.load, SCENARIOS)
     scenarios = [known[name] for name in experiment.scenarios]
+    cell = [{s.name: s for s in scenarios}[args.scenario]] if args.scenario else scenarios
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
     if args.command == "plan":
         machine = load_all(Machine.load, MACHINES)[args.machine]
-        lines, faults = summary(experiment, scenarios, machine, parameters)
+        lines, faults = summary(experiment, cell, machine, parameters)
         print("\n".join(lines))
         if faults:
             raise SystemExit("; ".join(faults))
@@ -98,7 +106,7 @@ def command() -> None:
     if pregenerated and not pregenerated.directory.exists():
         build(pregenerated, servers, parameters, WORK.absolute() / f"pregen-{pregenerated.key}")
     statuses = Counter[Status]()
-    for scenario in scenarios:
+    for scenario in cell:
         world = pregenerated if scenario.pregen else None
         statuses += Session(experiment, scenario, machine, servers, packages, parameters, world).run()
     if red := sum(statuses[status] for status in SERVER_FAULTS):
