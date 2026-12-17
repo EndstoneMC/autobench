@@ -9,6 +9,7 @@ from itertools import pairwise
 from typing import NamedTuple
 
 TICKS = re.compile(r"autobench ticks (\d+) (\d+)((?: \d+)*)$")
+PLAYER = re.compile(r"autobench player \d+ \S+ \S+ \S+ (.+)$")
 
 
 class Tick(NamedTuple):
@@ -31,6 +32,11 @@ def ticks(lines: Iterable[str]) -> list[Tick]:
             ms += int(delta)
             result.append(Tick(number, ms))
     return result
+
+
+def player(line: str) -> str | None:
+    """The name of the player a probe position line is about, if `line` is one."""
+    return match[1] if (match := PLAYER.search(line.rstrip())) else None
 
 
 def within(ticks: Sequence[Tick], start: int, end: int) -> Sequence[Tick]:

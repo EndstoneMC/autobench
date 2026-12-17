@@ -1,6 +1,6 @@
 import pytest
 
-from autobench.metrics import Tick, cost, periods, ticks, tps, within
+from autobench.metrics import Tick, cost, periods, player, ticks, tps, within
 
 LINES = [
     "[2026-12-17 00:58:25:966 INFO] [Scripting] autobench ticks 1 1000 50 49 51",
@@ -35,3 +35,7 @@ def test_within_takes_ticks_started_in_a_half_open_window() -> None:
 
 def test_cost_divides_cpu_by_ticks() -> None:
     assert cost(1.0, 7.0, TICKS) == 1.0
+
+
+def test_player_names_the_player_of_a_position_line() -> None:
+    assert [player(line) for line in LINES] == [None, None, "bot 1", None]

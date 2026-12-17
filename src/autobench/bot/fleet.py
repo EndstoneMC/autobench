@@ -100,13 +100,12 @@ def fly(
     seconds: float,
     join_timeout: float,
     events: Path,
-    spawned: Callable[[int], None],
 ) -> None:
-    """Fly `players` bots against `target` for `seconds`, calling `spawned` per bot; events go to `events`."""
+    """Fly `players` bots against `target` for `seconds`; events go to `events`."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
-        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out), spawned)
+        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out))
         asyncio.run(fly_all(setup, players, path, seconds))
 
 

@@ -136,6 +136,15 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
     def fly(server: Server, directory: Path, console: Console) -> Path:
         """Fly every player along `path` for the duration, placing each at the path's height."""
         events = directory / "bots.jsonl"
+        placed: set[str] = set()
+
+        def place(line: str) -> None:
+            """Lift each player to the path once the probe sees it in the world, where a command can reach it."""
+            if (name := metrics.player(line)) and name not in placed:
+                placed.add(name)
+                console.send(f"execute as {name} at @s run tp @s ~ {path.y} ~")
+
+        console.watch = place
         fleet.fly(
             f"{LOOPBACK}:{SERVER_PORT}",
             parameters["players"],
@@ -145,8 +154,8 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
             parameters["duration"],
             join.timeout,
             events,
-            lambda bot: console.send(f"execute as b{bot} at @s run tp @s ~ {path.y} ~"),
         )
+        console.watch = None
         return events
 
     failures = []
