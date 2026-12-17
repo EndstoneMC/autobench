@@ -63,7 +63,7 @@ class Run:
     block: int | None
 
 
-def plan(arms: Sequence[Arm], blocks: int, seed: int) -> list[Run]:
+def schedule(arms: Sequence[Arm], blocks: int, seed: int) -> list[Run]:
     """A warm-up run outside any block, then `blocks` blocks of every arm once, in orders drawn from `seed`."""
     rng = random.Random(seed)
     order = [(None, rng.choice(arms))]
@@ -243,14 +243,14 @@ class Session:
         return record
 
     def run(self) -> Counter[Status]:
-        """Every run of a plan in a freshly drawn order into a new session directory; returns their statuses' counts."""
+        """Every run in a freshly drawn schedule, into a new session directory; returns their statuses' counts."""
         name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{self.experiment.name}-{self.scenario.name}"
         results = RESULTS.absolute() / name
         results.mkdir(parents=True)
         seed = random.getrandbits(ORDER_SEED_BITS)
         header = {"schema": SCHEMA, **self.provenance(), "order_seed": seed}
         statuses: defaultdict[str, Counter[Status]] = defaultdict(Counter)
-        for run in plan(self.experiment.arms, self.experiment.repeats, seed):
+        for run in schedule(self.experiment.arms, self.experiment.repeats, seed):
             record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, header)
             print(f"{run.id}: {record['status']} {json.dumps(record['reasons'])} {json.dumps(record.get('phases'))}")
             statuses[run.arm.name][record["status"]] += 1

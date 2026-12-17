@@ -79,7 +79,7 @@ def heights(surface: str) -> dict[tuple[int, int], int]:
     return result
 
 
-def plan(
+def pregen_world(
     experiment: Experiment, scenarios: Sequence[Scenario], lock: Sequence[Package], parameters: Mapping[str, Any]
 ) -> World:
     """The world the lock's vanilla BDS builds for the scenarios: each bot's view over its whole loop, at the widest

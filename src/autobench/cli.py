@@ -12,7 +12,7 @@ from autobench.resolve import lock, read_lock, write_lock
 from autobench.runner import WORK, Session
 from autobench.servers import download_name
 from autobench.status import Status
-from autobench.world import build, plan
+from autobench.world import build, pregen_world
 
 LOCK_FILE = Path("autobench.lock")
 # Faults of the code under test; an invalid run is reported but says nothing about the code.
@@ -60,7 +60,7 @@ def command() -> None:
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
     pregen = [scenario for scenario in scenarios if scenario.pregen]
-    pregenerated = plan(experiment, pregen, packages, parameters) if pregen else None
+    pregenerated = pregen_world(experiment, pregen, packages, parameters) if pregen else None
     if args.command == "world":
         print(pregenerated.key if pregenerated else "")
         return

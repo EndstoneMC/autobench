@@ -8,7 +8,7 @@ import pytest
 from autobench.bot import fleet
 from autobench.metrics import Tick
 from autobench.model import Arm, Limits, Phase, Until
-from autobench.runner import plan, summarise, window
+from autobench.runner import schedule, summarise, window
 from autobench.sampler import Sample
 from autobench.status import Status, judge
 
@@ -16,13 +16,13 @@ ARMS = (Arm("bds", "bds"), Arm("endstone", "endstone"))
 LIMITS = Limits(bot_cpu_share=0.7, loop_lag_p99_ms=20)
 
 
-def test_plan_warms_up_then_runs_every_arm_once_per_block_in_a_seeded_order() -> None:
-    runs = plan(ARMS, 3, 7)
+def test_schedule_warms_up_then_runs_every_arm_once_per_block_in_a_seeded_order() -> None:
+    runs = schedule(ARMS, 3, 7)
     assert runs[0].block is None
     assert [run.id for run in runs[:2]] == ["00-" + runs[0].arm.name, "01-" + runs[1].arm.name]
     for block in (1, 2, 3):
         assert Counter(run.arm for run in runs if run.block == block) == Counter(ARMS)
-    assert runs == plan(ARMS, 3, 7)
+    assert runs == schedule(ARMS, 3, 7)
 
 
 def test_window_runs_from_the_previous_phase_s_end_or_the_start_to_the_measured_phase_s_end() -> None:
