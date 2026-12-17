@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, TextIO
 import bedrock_protocol as bp
 import nethernet
 
-from autobench.bot.flight import AIR_FRICTION, FLY_ACCELERATION, Body, Flight, yaw
+from autobench.bot.flight import FLY_ACCELERATION, Body, Flight, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.login import Login
 from autobench.bot.view import View
@@ -200,7 +200,7 @@ class Bot:
         if self.placed_tick is not None:
             dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
             ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
-        dx, dz = self.body.step(ax, az)
+        self.body.step(ax, az)
         self.inputs.append(Sent(self.tick, ax, az, self.body.x, self.y, self.body.z))
         if accel := math.hypot(ax, az):
             self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
@@ -210,7 +210,7 @@ class Bot:
                 pos=bp.Vec3(x=self.body.x, y=self.y, z=self.body.z),
                 rot=self.rot,
                 y_head_rot=self.rot.y,
-                pos_delta=bp.Vec3(x=dx, y=0.0, z=dz),
+                pos_delta=bp.Vec3(x=self.body.vx, y=0.0, z=self.body.vz),
                 move=move,
                 raw_move_vector=move,
                 analog_move_vector=move,
@@ -385,8 +385,7 @@ class Bot:
             deviation=self.deviation(packet, packet.tick),
             delta=vector(packet.pos_delta),
         )
-        delta = packet.pos_delta
-        self.body = Body(packet.pos.x, packet.pos.z, delta.x * AIR_FRICTION, delta.z * AIR_FRICTION)
+        self.body = Body(packet.pos.x, packet.pos.z, packet.pos_delta.x, packet.pos_delta.z)
         self.y = packet.pos.y
         replayed = deque((sent for sent in self.inputs if sent.tick <= packet.tick), REPLAY_TICKS)
         for sent in [sent for sent in self.inputs if sent.tick > packet.tick]:
