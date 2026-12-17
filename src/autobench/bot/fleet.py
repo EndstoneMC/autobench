@@ -1,6 +1,7 @@
 """The bot fleet: reads the server's ping, flies every bot in one asyncio loop and checks the run's health."""
 
 import asyncio
+import gc
 import gzip
 import importlib
 import json
@@ -128,7 +129,12 @@ def fly(
             set(),
             set(),
         )
-        return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
+        gc.collect()
+        gc.disable()
+        try:
+            return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
+        finally:
+            gc.enable()
 
 
 def view_ready(events: Path, begin: float) -> dict[str, float]:
