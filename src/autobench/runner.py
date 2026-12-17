@@ -175,7 +175,10 @@ class Session:
         }
 
     def execute(self, run: Run, directory: Path, work: Path, header: Mapping[str, Any]) -> dict[str, Any]:
-        """Install, start, load and stop the run's server in `work`; judge the run and record it after `header`."""
+        """Install, start, load and stop the run's server in `work`; judge the run and record it after `header`, with
+        the seconds to its first tick and in all."""
+        began = time.monotonic()
+        seconds: dict[str, float] = {}
         directory.mkdir()
         server = self.servers[run.arm.server]
         events = directory / "bots.jsonl.gz"
@@ -190,6 +193,7 @@ class Session:
         with Console(command, work / "server", log) as console:
             try:
                 start(console)
+                seconds["setup"] = time.monotonic() - began
                 root = psutil.Process(console.process.pid)
                 cpu: dict[int, float] = {}
                 with Sampler(root, named(root, server.tick_thread), samples) as sampler:
@@ -233,6 +237,7 @@ class Session:
             "run": {"id": run.id, "block": run.block},
             "arm": asdict(run.arm),
             "parameters": self.parameters,
+            "seconds": seconds | {"total": time.monotonic() - began},
             "status": judge(faults),
             "reasons": {status: reasons for status, reasons in faults.items() if reasons},
             **summaries,
