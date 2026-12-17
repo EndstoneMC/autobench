@@ -19,10 +19,6 @@ class Layout(StrEnum):
     CLUSTER = "cluster"
 
 
-class PathKind(StrEnum):
-    LOOP = "loop"
-
-
 def snake(table: Mapping[str, Any]) -> dict[str, Any]:
     """`table` with its kebab-case keys as field names."""
     return {key.replace("-", "_"): value for key, value in table.items()}
@@ -42,12 +38,11 @@ def load_all[T](load: Callable[[Path], T], directory: Path) -> dict[str, T]:
 
 @dataclass(frozen=True)
 class FlightPath:
-    """A flight path at height `y`: `speed` in blocks per second, `radius` of a loop in blocks."""
+    """A loop at height `y`: `speed` in blocks per second, `radius` in blocks."""
 
-    kind: PathKind
     y: float
-    speed: float = 0.0
-    radius: float = 0.0
+    speed: float
+    radius: float
 
 
 @dataclass(frozen=True)
@@ -62,7 +57,7 @@ class Phase:
     def load(cls, table: Mapping[str, Any]) -> Self:
         fields = snake(table) | {"until": Until(table["until"])}
         if path := fields.get("path"):
-            fields["path"] = FlightPath(**snake(path) | {"kind": PathKind(path["kind"])})
+            fields["path"] = FlightPath(**snake(path))
         return cls(**fields)
 
 

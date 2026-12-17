@@ -5,11 +5,11 @@ import pytest
 from autobench.bot.flight import Body, Flight, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
-from autobench.model import FlightPath, PathKind
+from autobench.model import FlightPath
 
 SEED = 1
 
-LOOP = FlightPath(PathKind.LOOP, y=160, speed=8.0, radius=24.0)
+LOOP = FlightPath(y=160, speed=8.0, radius=24.0)
 
 
 def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
