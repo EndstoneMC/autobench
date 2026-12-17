@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import tomllib
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -12,7 +13,7 @@ from typing import Any
 import tomli_w
 from packaging.version import Version
 
-from autobench.model import Arm, Experiment, Platform, Server
+from autobench.model import Arm, Experiment, Platform, Server, snake
 
 MOJANG_LINKS = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"
 MOJANG_DOWNLOAD_TYPES = {Platform.LINUX: "serverBedrockLinux", Platform.WINDOWS: "serverBedrockWindows"}
@@ -100,11 +101,17 @@ def resolve(name: str, spec: str) -> list[Package]:
 
 
 def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
-    """The latest release of an arm's server, or the BDS build its `pinned_by` server installs."""
-    if arm.pinned_by is None:
-        return resolve(arm.name, servers[arm.server].source)
-    [pinning] = resolve(arm.pinned_by, servers[arm.pinned_by].source)
-    return PINNED_BDS[arm.pinned_by](arm.name, pinning.version)
+    """The latest release of an arm's server with the BDS build it hosts, or the BDS build its `pinned_by` server hosts.
+
+    A hosted BDS build is locked as `<arm>-bds`.
+    """
+    if arm.pinned_by is not None:
+        [pinning] = resolve(arm.pinned_by, servers[arm.pinned_by].source)
+        return PINNED_BDS[arm.pinned_by](arm.name, pinning.version)
+    packages = resolve(arm.name, servers[arm.server].source)
+    if arm.server in PINNED_BDS:
+        packages += PINNED_BDS[arm.server](f"{arm.name}-bds", packages[0].version)
+    return packages
 
 
 def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]:
@@ -117,3 +124,8 @@ def write_lock(packages: list[Package], path: Path) -> None:
         {key.replace("_", "-"): value for key, value in asdict(package).items() if value} for package in packages
     ]
     path.write_text(LOCK_HEADER + tomli_w.dumps({"lock-version": LOCK_VERSION, "packages": entries}))
+
+
+def read_lock(path: Path) -> list[Package]:
+    with path.open("rb") as f:
+        return [Package(**snake(entry)) for entry in tomllib.load(f)["packages"]]
