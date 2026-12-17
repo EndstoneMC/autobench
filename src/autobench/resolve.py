@@ -86,9 +86,11 @@ def endstone_bds(name: str, endstone: str) -> Package:
     return Package(name, build_of(binary["url"]), binary["url"], hashes={"sha256": binary["sha256"]})
 
 
-def endstone_symbols(name: str) -> Package:
-    """The latest Endstone release's table of the BDS functions it uses, which names them in a profile."""
-    release = pypi(name, "endstone")
+def endstone_symbols(name: str, build: Package, release: Package) -> Package | None:
+    """The Endstone `release`'s table of the BDS functions it uses, which names them in a profile, if that release
+    targets `build`."""
+    if endstone_bds(name, requirement(release)).url != build.url:
+        return None
     url = ENDSTONE_SYMBOLS.format(version=release.version)
     with urllib.request.urlopen(url) as response:
         digest = hashlib.sha256(response.read()).hexdigest()
@@ -96,13 +98,28 @@ def endstone_symbols(name: str) -> Package:
 
 
 VANILLA = "bds"
-SYMBOLS = "symbols"
 HOSTED_BDS: dict[str, Callable[[str, str], Package]] = {"endstone": endstone_bds}
 
 
 def hosted_bds(arm: str) -> str:
     """The lock name of the BDS build an arm's server hosts."""
     return f"{arm}-bds"
+
+
+def symbols(arm: str) -> str:
+    """The lock name of the symbol table that names an arm's BDS functions."""
+    return f"{arm}-symbols"
+
+
+def arm_symbols(arm: Arm, packages: list[Package]) -> Package | None:
+    """The symbol table of the Endstone release that targets an arm's BDS build: an Endstone arm's own release,
+    else the latest."""
+    locked = {package.name: package for package in packages}
+    own = locked[arm.name]
+    hosts = arm.server in HOSTED_BDS
+    build = locked[hosted_bds(arm.name)] if hosts else own
+    release = own if hosts and not own.url.endswith(".whl") else pypi(arm.name, "endstone")
+    return endstone_symbols(symbols(arm.name), build, release)
 
 
 def resolve(name: str, spec: str) -> list[Package]:
@@ -128,7 +145,8 @@ def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
 
 def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]:
     """Each source resolved once; a pinned arm takes the BDS build its pinning server's arm hosts; vanilla BDS for
-    the pregenerated world, the latest when no arm locks it; and Endstone's symbol table when an arm profiles."""
+    the pregenerated world, the latest when no arm locks it; and for each profiled arm the symbol table of the
+    Endstone release that targets its BDS build, if one does."""
     hosting = [arm for arm in experiment.arms if arm.pinned_by is None]
     packages = [package for arm in hosting for package in resolve_arm(arm, servers)]
     for arm in experiment.arms:
@@ -138,8 +156,9 @@ def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]
             packages += [replace(package, name=arm.name) for package in packages if package.name == hosted]
     if all(package.name != VANILLA for package in packages):
         packages += resolve(VANILLA, servers[VANILLA].source)
-    if any(arm.profile for arm in experiment.arms):
-        packages.append(endstone_symbols(SYMBOLS))
+    for arm in experiment.arms:
+        if arm.profile and (table := arm_symbols(arm, packages)):
+            packages.append(table)
     return packages
 
 

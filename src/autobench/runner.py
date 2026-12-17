@@ -36,7 +36,7 @@ from autobench.model import (
     Server,
     Until,
 )
-from autobench.resolve import SYMBOLS, Package, checkout, entry, runtime, sha256, tree_digest
+from autobench.resolve import Package, checkout, entry, runtime, sha256, symbols, tree_digest
 from autobench.sampler import MS_PER_S, NS_PER_MS, Sample, Sampler, named
 from autobench.servers import (
     CACHE,
@@ -48,7 +48,6 @@ from autobench.servers import (
     Hung,
     free_port,
     install,
-    locked,
 )
 from autobench.status import SERVER_FAULTS, Faults, Status, judge
 from autobench.world import World
@@ -245,8 +244,8 @@ class Session:
                 if f"{measured}.view-ready" in self.scenario.metrics:
                     summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, span[0])
             if run.arm.profile:
-                symbols = locked(self.lock, SYMBOLS)
-                table = profiler.symbols(symbols.url, symbols.hashes["sha256"])
+                package = next((p for p in self.lock if p.name == symbols(run.arm.name)), None)
+                table = profiler.symbols(package.url, package.hashes["sha256"]) if package else {}
                 summaries["profile"] = profiler.summarise(perf, ticks, table)
         record = {
             **header,
