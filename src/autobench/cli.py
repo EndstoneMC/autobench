@@ -107,6 +107,7 @@ def command() -> None:
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as f:
                 f.write(f"minutes={math.ceil(cell_seconds(experiment, planned, machine, parameters) / 60)}\n")
+                f.write(f"profile={str(any(arm.profile for arm in experiment.arms)).lower()}\n")
         if faults:
             raise SystemExit("; ".join(faults))
         return

@@ -22,6 +22,12 @@ runs:
     - id: plan
       shell: bash
       run: uv run autobench plan $CELL --machine github-linux
+    - if: steps.plan.outputs.profile == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq "linux-tools-$(uname -r)"
+        sudo sysctl -w kernel.perf_event_paranoid=1
     # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
     - id: downloads
       shell: bash
