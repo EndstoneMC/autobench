@@ -372,7 +372,6 @@ class Bot:
             and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y
         )
         if not placing:
-            self.counts["resets"] += 1
             deviation = self.deviation(packet, self.tick)
             self.setup.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=deviation)
         self.flags.add(self.input_data.HANDLED_TELEPORT)
@@ -382,7 +381,6 @@ class Bot:
             self.placed()
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
-        self.counts["corrections"] += 1
         deviation = self.deviation(packet, packet.tick)
         self.setup.emit("correction", bot=self.index, kind="prediction", tick=packet.tick, deviation=deviation)
 

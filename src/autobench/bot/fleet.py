@@ -104,13 +104,13 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
     """Flying bots, losses, ready views, corrections and bot health over a run; and what breaks the run."""
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
-    stats = [line for line in lines if line["event"] == "stats"]
+    corrections = Counter(line["kind"] for line in lines if line["event"] == "correction")
     result = {
         "flying": sum(line["event"] == "flight" for line in lines),
         "lost": Counter(f"{line['cause']}@{line['stage']}" for line in lines if line["event"] == "lost"),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
-        "corrections": sum(line.get("corrections", 0) for line in stats),
-        "resets": sum(line.get("resets", 0) for line in stats),
+        "corrections_per_bot": corrections["prediction"] / players,
+        "resets": corrections["reset"],
         "share_max": max((line["share"] for line in health), default=0.0),
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
