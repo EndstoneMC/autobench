@@ -2,7 +2,6 @@ name: ci
 
 on:
   push:
-  pull_request:
 
 jobs:
   check:
@@ -10,10 +9,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: 1
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run pytest
-      - run: uv run autobench resolve
+      - run: uv run autobench resolve endstone-vs-bds
