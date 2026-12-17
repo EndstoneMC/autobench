@@ -7,7 +7,7 @@ from pathlib import Path
 
 from autobench.model import Experiment, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.servers import boot, install
+from autobench.servers import PLATFORM, boot, download_name, install
 
 LOCK_FILE = Path("autobench.lock")
 
@@ -21,7 +21,6 @@ def boot_arms(experiment: Experiment, cache: Path, runs: Path) -> None:
     for arm in experiment.arms:
         directory = session / arm.name
         command = install(arm, servers[arm.server], parameters, packages, cache, directory)
-        write_lock(packages, LOCK_FILE)
         code = boot(command, directory)
         print(f"{arm.name}: exit code {code}")
         if code:
@@ -35,9 +34,13 @@ def main() -> None:
     resolve.add_argument("experiment")
     boot = commands.add_parser("boot", help="boot and stop the server of each arm of an experiment")
     boot.add_argument("experiment")
-    boot.add_argument("--cache", type=Path, default=Path("cache"), help="server downloads, by sha256")
+    boot.add_argument("--cache", type=Path, default=Path("cache"), help="server downloads, by file name")
     boot.add_argument("--runs", type=Path, default=Path("runs"))
+    commands.add_parser("downloads", help=f"the file names of this platform's server downloads in {LOCK_FILE}")
     args = parser.parse_args()
+    if args.command == "downloads":
+        print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.platform == PLATFORM})))
+        return
     experiment = load_all(Experiment.load, Path("experiments"))[args.experiment]
     if args.command == "resolve":
         write_lock(lock(experiment, load_all(Server.load, Path("servers"))), LOCK_FILE)

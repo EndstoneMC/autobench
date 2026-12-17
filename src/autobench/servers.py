@@ -4,6 +4,7 @@ import hashlib
 import os
 import platform
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -12,7 +13,6 @@ import time
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, Self
 
@@ -25,42 +25,45 @@ PLATFORM = Platform(platform.system().lower())
 BDS_EXECUTABLE = {Platform.LINUX: "bedrock_server", Platform.WINDOWS: "bedrock_server.exe"}[PLATFORM]
 VENV_SCRIPTS = {Platform.LINUX: "bin", Platform.WINDOWS: "Scripts"}[PLATFORM]
 # The BDS download host refuses urllib's own User-Agent.
-BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0"
+USER_AGENT = "autobench"
 READY_LINE = "Server started."
 READY_TIMEOUT = 300
 STOP_TIMEOUT = 60
 
 
-def locked(lock: Sequence[Package], name: str) -> int:
-    """The index of `name`'s entry for this platform in `lock`."""
-    [index] = [i for i, p in enumerate(lock) if p.name == name and p.platform in (None, PLATFORM)]
-    return index
+def locked(lock: Sequence[Package], name: str) -> Package:
+    """`name`'s entry for this platform in `lock`."""
+    [package] = [p for p in lock if p.name == name and p.platform in (None, PLATFORM)]
+    return package
 
 
-def fetch(lock: list[Package], name: str, cache: Path) -> Path:
-    """The cached download of a locked package, by sha256; a hash the lock lacks is recorded into it."""
-    index = locked(lock, name)
-    package = lock[index]
-    sha256 = package.hashes.get("sha256")
-    if sha256 and (cache / f"{sha256}.zip").exists():
-        return cache / f"{sha256}.zip"
-    cache.mkdir(parents=True, exist_ok=True)
-    partial = cache / f"{name}.partial"
-    digest = hashlib.sha256()
-    request = urllib.request.Request(package.url, headers={"User-Agent": BROWSER_USER_AGENT})
-    with urllib.request.urlopen(request) as response, partial.open("wb") as f:
-        while chunk := response.read(1 << 20):
-            digest.update(chunk)
-            f.write(chunk)
-    if sha256 and digest.hexdigest() != sha256:
-        raise ValueError(f"{package.url}: sha256 {digest.hexdigest()}, locked {sha256}")
-    lock[index] = replace(package, hashes={**package.hashes, "sha256": digest.hexdigest()})
-    return partial.replace(cache / f"{digest.hexdigest()}.zip")
+def download_name(package: Package) -> str:
+    """The file name of a package's download URL, immutable per build, under which it is cached."""
+    return package.url.rpartition("/")[2]
 
 
-def install_bds(lock: list[Package], name: str, cache: Path, directory: Path) -> Path:
+def fetch(package: Package, cache: Path) -> str:
+    """Download a package into `cache` unless it is there; returns its sha256, checked against the lock's."""
+    path = cache / download_name(package)
+    if not path.exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        partial = path.with_suffix(".partial")
+        request = urllib.request.Request(package.url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request) as response, partial.open("wb") as f:
+            shutil.copyfileobj(response, f)
+        partial.replace(path)
+    with path.open("rb") as f:
+        sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+    if sha256 != package.hashes.get("sha256", sha256):
+        raise ValueError(f"{package.url}: sha256 {sha256}, locked {package.hashes['sha256']}")
+    return sha256
+
+
+def install_bds(package: Package, cache: Path, directory: Path) -> Path:
     """`directory` holding a fresh copy of a locked BDS build; returns its executable."""
-    with zipfile.ZipFile(fetch(lock, name, cache)) as archive:
+    sha256 = fetch(package, cache)
+    print(f"{package.name}: {package.url} sha256 {sha256}")
+    with zipfile.ZipFile(cache / download_name(package)) as archive:
         archive.extractall(directory)
     executable = directory / BDS_EXECUTABLE
     executable.chmod(0o755)
@@ -96,14 +99,14 @@ def configure(server: Server, parameters: Mapping[str, Any], directory: Path) ->
         WRITERS[path.suffix](path, values)
 
 
-def install_endstone(arm: Arm, lock: list[Package], cache: Path, directory: Path) -> list[str]:
+def install_endstone(arm: Arm, lock: Sequence[Package], cache: Path, directory: Path) -> list[str]:
     """Endstone in its own venv over the BDS build it hosts, launched by its CLI as users do."""
     server = directory / "server"
-    install_bds(lock, hosted_bds(arm.name), cache, server)
+    install_bds(locked(lock, hosted_bds(arm.name)), cache, server)
     venv = directory / "venv"
     scripts = venv / VENV_SCRIPTS
     subprocess.run(["uv", "venv", "--python", sys.executable, venv], check=True)
-    version = lock[locked(lock, arm.name)].version
+    version = locked(lock, arm.name).version
     subprocess.run(["uv", "pip", "install", "--python", venv, f"endstone=={version}"], check=True)
     # The CLI installs BDS itself unless version.txt names the build this Endstone hosts.
     hosted = run(str(scripts / "python"), "-I", "-c", ENDSTONE_MINECRAFT_VERSION)
@@ -111,18 +114,18 @@ def install_endstone(arm: Arm, lock: list[Package], cache: Path, directory: Path
     return [str(scripts / "endstone"), "--server-folder", str(server), "--no-interactive"]
 
 
-def install_vanilla(arm: Arm, lock: list[Package], cache: Path, directory: Path) -> list[str]:
-    return [str(install_bds(lock, arm.name, cache, directory / "server"))]
+def install_vanilla(arm: Arm, lock: Sequence[Package], cache: Path, directory: Path) -> list[str]:
+    return [str(install_bds(locked(lock, arm.name), cache, directory / "server"))]
 
 
-KINDS: dict[str, Callable[[Arm, list[Package], Path, Path], list[str]]] = {
+KINDS: dict[str, Callable[[Arm, Sequence[Package], Path, Path], list[str]]] = {
     "bds": install_vanilla,
     "endstone": install_endstone,
 }
 
 
 def install(
-    arm: Arm, server: Server, parameters: Mapping[str, Any], lock: list[Package], cache: Path, directory: Path
+    arm: Arm, server: Server, parameters: Mapping[str, Any], lock: Sequence[Package], cache: Path, directory: Path
 ) -> list[str]:
     """Install and configure an arm's server in a fresh `directory`; returns its launch command."""
     directory.mkdir(parents=True)

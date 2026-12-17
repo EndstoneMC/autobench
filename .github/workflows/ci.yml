@@ -33,10 +33,13 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run autobench resolve endstone-vs-bds
       # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
+      - id: downloads
+        shell: bash
+        run: echo "files=$(uv run autobench downloads)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6.1.0
         with:
           path: cache
-          key: bds-${{ runner.os }}-${{ hashFiles('autobench.lock') }}
+          key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
       - run: uv run autobench boot endstone-vs-bds
       - if: always()
         uses: actions/upload-artifact@v7.0.2
