@@ -26,6 +26,8 @@ OVERWORLD_SUB_CHUNKS = range(-4, 20)
 # BDS holds a teleported player for the input that acknowledges the teleport and the next one.
 TELEPORT_HOLD_TICKS = 2
 PLACE_XZ = CHUNK_BLOCKS // 2
+# MoveActorAbsoluteData's header bit for an actor on the ground.
+ON_GROUND = 1
 
 
 class Refused(Exception):
@@ -73,6 +75,9 @@ class Setup:
     mobs: int
     emit: Emit
     lags: list[float]
+    placed: set[int]
+    landed: set[int]
+    strays: set[int]
 
 
 class Bot:
@@ -106,7 +111,6 @@ class Bot:
         self.rot = bp.Vec2()
         self.centre = bp.Vec3()
         self.path: list[float] = []
-        self.summoned: list[int] = []
         self.placed_tick = 0
         self.flying_tick: int | None = None
         self.tick = 0
@@ -246,8 +250,7 @@ class Bot:
         since, self.since = self.since, now
         counts, self.counts = self.counts, Counter()
         path, self.path = self.path, []
-        summoned, self.summoned = self.summoned, []
-        return {"bot": self.index, "since": since, **counts, "path": path, "summoned": summoned, **self.view.take(now)}
+        return {"bot": self.index, "since": since, **counts, "path": path, **self.view.take(now)}
 
     def command(self, command: str) -> None:
         """Run a command as this player, an operator."""
@@ -410,9 +413,19 @@ class Bot:
             self.placed()
 
     def on_AddActorPacket(self, packet: Any) -> None:
-        """A mob of the fixture's type at the summoning height is one a bot summoned."""
-        if packet.actor_type == self.setup.scenario.mob and round(packet.pos.y) == self.setup.scenario.join.y:
-            self.summoned.append(packet.runtime_id)
+        """A mob of the fixture's type at the summoning height is one a bot placed; any other type is a stray."""
+        if packet.actor_type != self.setup.scenario.mob:
+            self.setup.strays.add(packet.runtime_id)
+        elif round(packet.pos.y) == self.setup.scenario.join.y:
+            self.setup.placed.add(packet.runtime_id)
+
+    def on_MoveActorDeltaPacket(self, packet: Any) -> None:
+        if packet.move_data.is_on_ground:
+            self.setup.landed.add(packet.move_data.runtime_id)
+
+    def on_MoveActorAbsolutePacket(self, packet: Any) -> None:
+        if packet.move_data.header & ON_GROUND:
+            self.setup.landed.add(packet.move_data.runtime_id)
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         deviation = self.deviation(packet, packet.tick)
