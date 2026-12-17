@@ -1,5 +1,7 @@
 source = "pypi:endstone"
 base = "bds"
+# Endstone answers at most 8 signaling connections per non-loopback address at once.
+join-concurrency = 8
 
 [config."endstone.toml".settings]
 connection-throttle = 0
