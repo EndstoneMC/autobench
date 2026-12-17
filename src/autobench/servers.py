@@ -28,6 +28,17 @@ PACK = Path("pack/autobench")
 READY_LINE = "Server started."
 READY_TIMEOUT = 300
 STOP_TIMEOUT = 60
+POLL_SECONDS = 1
+
+
+def poll[T](what: str, check: Callable[[], T], timeout: float) -> T:
+    """`check`'s first true result, polled until `timeout` seconds pass; `what` names the wait."""
+    deadline = time.monotonic() + timeout
+    while not (result := check()):
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"no {what} in {timeout} s")
+        time.sleep(POLL_SECONDS)
+    return result
 
 
 def locked(lock: Sequence[Package], name: str) -> Package:

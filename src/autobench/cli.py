@@ -17,7 +17,7 @@ from autobench.bot import fleet
 from autobench.model import Arm, Experiment, Machine, Scenario, Server, Until, load_all
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.sampler import Sample, Thread, named, sample, threads
-from autobench.servers import READY_LINE, READY_TIMEOUT, Console, download_name, install
+from autobench.servers import READY_LINE, READY_TIMEOUT, Console, download_name, install, poll
 
 LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
@@ -26,7 +26,6 @@ SERVER_PORT = 19132
 LOOPBACK = "127.0.0.1"
 # Sockets the bots leave in TIME_WAIT hold the server port for 60 s on Linux.
 PORT_FREE_TIMEOUT = 120
-PORT_POLL_SECONDS = 1
 THREADS_SHOWN = 5
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
@@ -71,7 +70,7 @@ def run_arms[T](
         server = servers[arm.server]
         directory = session / arm.name
         command = install(arm, server, parameters, packages, CACHE, directory)
-        wait_until_free(SERVER_PORT)
+        poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         with Console(command, directory / "server", directory / "server.log") as console:
             print(f"{arm.name}: first tick {start(console)} ms after the ready line")
             results.append((arm, directory, run(server, directory, console)))
@@ -109,15 +108,6 @@ def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
         print(f"{arm.name}: {summary(servers[arm.server], start, end, directory / 'server.log')}")
         busiest = sorted(spent, key=spent.__getitem__, reverse=True)[:THREADS_SHOWN]
         print(f"{arm.name} threads: " + ", ".join(f"{t.name} {spent[t] * 1000:.0f} ms" for t in busiest))
-
-
-def wait_until_free(port: int) -> None:
-    """Wait until a server can bind `port` over TCP again."""
-    deadline = time.monotonic() + PORT_FREE_TIMEOUT
-    while not bindable(port):
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"port {port} still in use after {PORT_FREE_TIMEOUT} s")
-        time.sleep(PORT_POLL_SECONDS)
 
 
 def bindable(port: int) -> bool:

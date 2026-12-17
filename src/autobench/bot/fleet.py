@@ -14,21 +14,17 @@ from typing import Any
 from autobench.bot.client import Bot, Emit, Setup, emitter, every
 from autobench.bot.flight import Flight
 from autobench.model import FlightPath, Limits
+from autobench.servers import poll
 
 PING_TIMEOUT = 30
-PING_POLL_SECONDS = 1
 STATS_SECONDS = 5
 LAG_PERCENTILE = 99
 
 
 def ping(target: str) -> dict[str, Any]:
     """The server's `GET /v1/join` answer, empty until it publishes its status."""
-    deadline = time.monotonic() + PING_TIMEOUT
-    while not (body := urllib.request.urlopen(f"http://{target}/v1/join").read()):
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"{target} published no status in {PING_TIMEOUT} s")
-        time.sleep(PING_POLL_SECONDS)
-    return json.loads(body)
+    url = f"http://{target}/v1/join"
+    return json.loads(poll(f"status from {target}", lambda: urllib.request.urlopen(url).read(), PING_TIMEOUT))
 
 
 class Health:
