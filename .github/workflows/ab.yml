@@ -1,0 +1,88 @@
+name: ab
+
+on:
+  workflow_call:
+    inputs:
+      head-artifact:
+        description: The artifact of the calling run that holds the Endstone wheels under test.
+        type: string
+        required: true
+      base-artifact:
+        description: The artifact of the calling run that holds the baseline Endstone wheels.
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      head-version:
+        description: The Endstone release on PyPI under test.
+        required: true
+      base-version:
+        description: The Endstone release on PyPI to compare with.
+        required: true
+
+# An A/B only flags: none of its jobs fails the caller.
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    env:
+      UV_LOCKED: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - if: inputs.head-artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ inputs.head-artifact }}
+          path: wheels/head
+      - if: inputs.base-artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ inputs.base-artifact }}
+          path: wheels/base
+      - if: inputs.head-version
+        run: |
+          uv run --with pip python -m pip download --no-deps --only-binary :all: endstone==${{ inputs.head-version }} -d wheels/head
+          uv run --with pip python -m pip download --no-deps --only-binary :all: endstone==${{ inputs.base-version }} -d wheels/base
+      - run: uv run autobench resolve endstone-ab --machine github-linux
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: autobench-lock
+          path: |
+            autobench.lock
+            wheels
+
+  cell:
+    needs: resolve
+    uses: ./.github/workflows/cell.yml
+    with:
+      experiment: endstone-ab
+      flag-only: true
+
+  compare:
+    needs: cell
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    env:
+      UV_LOCKED: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: autobench-endstone-ab-all
+      - shell: bash
+        run: uv run autobench compare results/*/ | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: autobench-report
+          path: results/endstone-ab.*
