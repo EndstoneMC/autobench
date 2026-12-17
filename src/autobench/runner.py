@@ -47,7 +47,7 @@ WORK = Path("work")
 SCHEMA = 1
 SERVER_PORT = 19132
 LOOPBACK = "127.0.0.1"
-# Sockets the bots leave in TIME_WAIT hold the server port for 60 s on Linux.
+# The server port is free once the last run's server has closed it; its TIME_WAIT sockets do not hold it.
 PORT_FREE_TIMEOUT = 120
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
@@ -73,6 +73,7 @@ def schedule(arms: Sequence[Arm], blocks: int, seed: int) -> list[Run]:
 
 def bindable(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("", port))
         except OSError:
