@@ -67,17 +67,23 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
 
 
 async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> None:
-    """Start a bot every 1/`join_rate` seconds, or all at once without a rate, and fly them until `seconds` in."""
+    """Start a bot every 1/`join_rate` seconds, or all at once; once each flies or is lost, fly them `seconds` more."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
     health = Health(setup.lags)
-    end = asyncio.get_running_loop().time() + seconds
     async with asyncio.TaskGroup() as tasks:
         stats = tasks.create_task(every(STATS_SECONDS, lambda: report(setup.emit, bots, health), setup.lags))
         async with asyncio.TaskGroup() as flights:
             for bot in bots:
-                flights.create_task(bot.run(end))
+                flights.create_task(bot.run())
                 if join_rate:
                     await asyncio.sleep(1 / join_rate)
+            for bot in bots:
+                await bot.settled.wait()
+            setup.emit("hold", seconds=seconds)
+            end = asyncio.get_running_loop().time() + seconds
+            for bot in bots:
+                if bot.live:
+                    bot.deadline.reschedule(end)
         stats.cancel()
     await report(setup.emit, bots, health)
 

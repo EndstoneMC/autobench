@@ -93,7 +93,7 @@ class Bot:
         self.connection: nethernet.Connection | None = None
         self.tasks: asyncio.TaskGroup | None = None
         self.deadline: asyncio.Timeout | None = None
-        self.end = 0.0
+        self.settled = asyncio.Event()
         self.view: View | None = None
         self.since = 0.0
         self.runtime_id = 0
@@ -124,9 +124,8 @@ class Bot:
             stages=self.stages,
         )
 
-    async def run(self, end: float) -> None:
-        """Join and get placed, then fly until loop time `end`; one join attempt, a loss ends the bot."""
-        self.end = end
+    async def run(self) -> None:
+        """Join and get placed, then fly until the fleet sets the deadline; one join attempt, a loss ends the bot."""
         self.live = True
         self.reach(Stage.START)
         try:
@@ -155,6 +154,7 @@ class Bot:
             if self.view is not None:
                 self.setup.emit("stats", **self.stats())
             self.live = False
+            self.settled.set()
             if self.connection is not None:
                 await self.connection.close()
 
@@ -257,7 +257,8 @@ class Bot:
     def fly(self) -> None:
         self.reach(Stage.FLY)
         self.flying_tick = self.tick
-        self.deadline.reschedule(self.end)
+        self.deadline.reschedule(None)
+        self.settled.set()
         centre = [self.pos.x, self.pos.y, self.pos.z]
         self.setup.emit("flight", bot=self.index, tick=self.flying_tick, centre=centre, stages=self.stages)
 
