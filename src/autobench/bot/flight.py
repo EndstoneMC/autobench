@@ -11,6 +11,7 @@ from autobench.model import FlightPath
 @dataclass(frozen=True)
 class Flight:
     path: FlightPath
+    seed: int
     heading: float
     turn: int
 
@@ -18,11 +19,11 @@ class Flight:
     def seeded(cls, path: FlightPath, seed: int) -> Self:
         """The path with a heading and turning direction drawn from `seed`."""
         rng = random.Random(seed)
-        return cls(path, rng.uniform(0, math.tau), rng.choice((-1, 1)))
+        return cls(path, seed, rng.uniform(0, math.tau), rng.choice((-1, 1)))
 
-    def around(self, count: int, seed: int) -> list[tuple[int, int]]:
-        """`count` block (x, z) offsets from the start, uniform over the loop's disc, drawn from `seed`."""
-        rng = random.Random(f"around {seed}")
+    def around(self, count: int) -> list[tuple[int, int]]:
+        """`count` block (x, z) offsets from the start, uniform over the loop's disc, drawn from the seed."""
+        rng = random.Random(f"around {self.seed}")
         r = self.path.radius
         cx, cz = -r * math.cos(self.heading), -r * math.sin(self.heading)
         offsets = []

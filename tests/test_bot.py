@@ -23,12 +23,12 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
 
 def test_mobs_go_around_the_loop_s_centre_within_its_radius_the_same_for_the_same_seed() -> None:
     flight = Flight.seeded(LOOP, SEED)
-    offsets = flight.around(50, SEED)
+    offsets = flight.around(50)
     centre = (-LOOP.radius * math.cos(flight.heading), -LOOP.radius * math.sin(flight.heading))
     assert len(offsets) == 50
     assert all(math.dist(offset, centre) <= LOOP.radius + 1 for offset in offsets)
-    assert offsets == flight.around(50, SEED)
-    assert offsets != flight.around(50, SEED + 1)
+    assert offsets == Flight.seeded(LOOP, SEED).around(50)
+    assert offsets != Flight.seeded(LOOP, SEED + 1).around(50)
 
 
 def test_yaw_faces_the_step_and_look_points_along_it() -> None:

@@ -268,7 +268,7 @@ class Bot:
     def settle(self) -> None:
         """Summon the bot's mobs at its height to fall to the ground, then fly its path or hover where it was placed."""
         if self.setup.scenario.mob:
-            for dx, dz in self.flight.around(self.setup.mobs, self.setup.seed ^ self.index):
+            for dx, dz in self.flight.around(self.setup.mobs):
                 at = f"{self.pos.x + dx:.3f} {self.setup.scenario.join.y:.3f} {self.pos.z + dz:.3f}"
                 self.command(f"/summon {self.setup.scenario.mob} {at}")
         self.deadline.reschedule(None)
