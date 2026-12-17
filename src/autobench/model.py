@@ -136,9 +136,13 @@ class Machine:
 type Files = Mapping[str, Mapping[str, Any]]
 
 
-def merge(base: Files, files: Files) -> Files:
-    """`files` over `base`, key by key within each file."""
-    return {name: {**base.get(name, {}), **files.get(name, {})} for name in base.keys() | files.keys()}
+def merge(base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
+    """`top` over `base`, recursively where both hold a table."""
+    merged = dict(base)
+    for key, value in top.items():
+        both = isinstance(value, Mapping) and isinstance(base.get(key), Mapping)
+        merged[key] = merge(base[key], value) if both else value
+    return merged
 
 
 @dataclass(frozen=True)
