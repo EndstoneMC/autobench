@@ -12,5 +12,8 @@ online-mode = false
 allow-list = false
 enable-lan-visibility = true
 emit-server-telemetry = false
+# Bots place themselves by their own /tp command, which needs cheats on.
+default-player-permission-level = "operator"
+allow-cheats = true
 # Prints the tick probe's script console output.
 content-log-console-output-enabled = true
