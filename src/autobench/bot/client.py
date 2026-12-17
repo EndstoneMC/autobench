@@ -276,13 +276,13 @@ class Bot:
                 self.command(f"/summon {self.setup.mob} {at}")
         self.deadline.reschedule(None)
         self.settled.set()
+        self.reach(Stage.HOVER if self.flight is None else Stage.FLY)
+        self.setup.emit("stages", bot=self.index, stages=self.stages)
         if self.flight is None:
-            self.reach(Stage.HOVER)
             return
-        self.reach(Stage.FLY)
         self.flying_tick = self.tick
         centre = [self.pos.x, self.pos.y, self.pos.z]
-        self.setup.emit("flight", bot=self.index, tick=self.flying_tick, centre=centre, stages=self.stages)
+        self.setup.emit("flight", bot=self.index, tick=self.flying_tick, centre=centre)
 
     def on_NetworkSettingsPacket(self, packet: Any) -> None:
         self.framer.compress(packet.compression_algorithm, packet.compression_threshold)
