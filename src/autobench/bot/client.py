@@ -43,6 +43,7 @@ class Stage(StrEnum):
     LOGIN = "login"
     SPAWN = "spawn"
     PLACE = "place"
+    FLY = "fly"
 
 
 type Emit = Callable[..., None]
@@ -112,7 +113,7 @@ class Bot:
         self.body = Body(0.0, 0.0, 0.0)
         self.rot = bp.Vec2()
         self.centre = (0.0, 0.0)
-        self.placed_tick: int | None = None
+        self.flying_tick: int | None = None
         self.tick = 0
         self.inputs: deque[Sent] = deque(maxlen=REPLAY_TICKS)
         self.teleported_tick = 0
@@ -154,7 +155,7 @@ class Bot:
                     self.tasks.create_task(self.receive())
                 self.closed(None)
         except* TimeoutError:
-            if not (self.stage is Stage.PLACE and self.deadline.expired()):
+            if not (self.stage is Stage.FLY and self.deadline.expired()):
                 self.lose("timeout")
         except* nethernet.ConnectionFailed as failed:
             self.lose("connect", failed.exceptions[0].error)
@@ -200,21 +201,13 @@ class Bot:
             await self.connection.send(self.framer.encode(batch))
 
     def send_input(self) -> None:
-        """One tick's input: once settled after a teleport, climb to the path's height, then steer along the path."""
+        """One tick's input: hover until flying and settled after a teleport, then steer along the path."""
         ax = az = 0.0
-        ascend = False
-        if self.tick >= self.teleported_tick + TELEPORT_SETTLE_TICKS:
-            if self.placed_tick is None:
-                ascend = self.body.y - EYE_HEIGHT < self.flight.path.y
-                if not ascend:
-                    self.place()
-            if self.placed_tick is not None:
-                dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
-                ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
-        self.body = self.body.step(ax, az, ascend)
-        self.inputs.append(Sent(self.tick, ax, az, ascend, self.body))
-        if ascend:
-            self.flags += [self.input_data.WANT_UP, self.input_data.JUMPING]
+        if self.flying_tick is not None and self.tick >= self.teleported_tick + TELEPORT_SETTLE_TICKS:
+            dx, dz = self.flight.offset((self.tick + 1 - self.flying_tick) * TICK_SECONDS)
+            ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
+        self.body = self.body.step(ax, az)
+        self.inputs.append(Sent(self.tick, ax, az, self.body))
         if accel := math.hypot(ax, az):
             self.rot = bp.Vec2(x=0.0, y=yaw(ax, az))
         move = bp.Vec2(x=0.0, y=accel / FLY_ACCELERATION)
@@ -224,7 +217,7 @@ class Bot:
                 pos=bp.Vec3(x=self.body.x, y=self.body.y, z=self.body.z),
                 rot=self.rot,
                 y_head_rot=self.rot.y,
-                pos_delta=bp.Vec3(x=self.body.vx, y=self.body.vy, z=self.body.vz),
+                pos_delta=bp.Vec3(x=self.body.vx, y=0.0, z=self.body.vz),
                 move=move,
                 raw_move_vector=move,
                 analog_move_vector=move,
@@ -254,13 +247,24 @@ class Bot:
         return {"bot": self.index, "since": since, **counts, **self.view.take(now)}
 
     def place(self) -> None:
+        """Teleport to the path's start above the spawn by the bot's own command, as an operator."""
+        origin = bp.CommandOriginData(type=bp.CommandOriginType.PLAYER, uuid=self.login.player_id)
+        command = f"/tp @s {self.body.x} {self.flight.path.y} {self.body.z}"
+        self.send(
+            self.packets["CommandRequestPacket"](command=command, origin=origin, version=bp.CurrentCmdVersion.LATEST)
+        )
+
+    def placed(self) -> None:
         self.reach(Stage.PLACE)
-        self.placed_tick = self.tick
         self.centre = (self.body.x, self.body.z)
+        self.report_ready(False)
+
+    def fly(self) -> None:
+        self.reach(Stage.FLY)
+        self.flying_tick = self.tick
         self.deadline.reschedule(self.end)
         centre = [self.body.x, self.body.y, self.body.z]
-        self.setup.emit("flight", bot=self.index, tick=self.placed_tick, centre=centre, stages=self.stages)
-        self.report_ready(False)
+        self.setup.emit("flight", bot=self.index, tick=self.flying_tick, centre=centre, stages=self.stages)
 
     def on_NetworkSettingsPacket(self, packet: Any) -> None:
         self.framer.compress(packet.compression_algorithm, packet.compression_threshold)
@@ -282,6 +286,7 @@ class Bot:
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
             self.request_flight()
+            self.place()
             self.tasks.create_task(every(TICK_SECONDS, self.tick_once, self.setup.lags))
         else:
             raise Refused(repr(packet.status))
@@ -356,22 +361,34 @@ class Bot:
         self.report_ready(ready)
 
     def report_ready(self, was_ready: bool) -> None:
-        if self.stage is Stage.PLACE and self.view.ready and not was_ready:
+        """Once placed, report each time the view becomes ready; the first time, start flying."""
+        if self.stage in (Stage.PLACE, Stage.FLY) and self.view.ready and not was_ready:
             self.setup.emit("stats", **self.stats())
             self.setup.emit("view", bot=self.index, area=len(self.view.area))
+            if self.stage is Stage.PLACE:
+                self.fly()
 
     def on_MovePlayerPacket(self, packet: Any) -> None:
-        """A teleport or respawn resets the bot in place."""
+        """After spawn, a teleport to the path's height places the bot; any other teleport or respawn resets it."""
         mode = bp.PlayerPositionModeComponent.PositionMode
         if packet.player_id != self.runtime_id or packet.reset_position not in (mode.TELEPORT, mode.RESPAWN):
             return
-        self.counts["resets"] += 1
-        self.setup.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=self.deviation(packet))
+        placing = (
+            self.stage is Stage.SPAWN
+            and packet.reset_position == mode.TELEPORT
+            and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y
+        )
+        if not placing:
+            self.counts["resets"] += 1
+            deviation = self.deviation(packet)
+            self.setup.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=deviation)
         self.flags.append(self.input_data.HANDLED_TELEPORT)
         self.request_flight()
         self.body = Body(packet.pos.x, packet.pos.y, packet.pos.z)
         self.inputs.clear()
         self.teleported_tick = self.tick
+        if placing:
+            self.placed()
 
     def on_CorrectPlayerMovePredictionPacket(self, packet: Any) -> None:
         """Take the server's state at the corrected tick and replay the inputs sent since.

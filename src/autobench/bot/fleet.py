@@ -54,8 +54,8 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     for bot in live:
         if bot.view is not None:
             emit("stats", **bot.stats())
-    placed = sum(bot.placed_tick is not None for bot in live)
-    emit("health", bots=len(live), placed=placed, **health.take())
+    flying = sum(bot.flying_tick is not None for bot in live)
+    emit("health", bots=len(live), flying=flying, **health.take())
 
 
 async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) -> None:
@@ -90,12 +90,12 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join_timeo
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
-    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run."""
+    """Flying bots, losses, ready views, corrections and bot health over a run; and what breaks the run."""
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
     health = [line for line in lines if line["event"] == "health" and line["bots"]]
     stats = [line for line in lines if line["event"] == "stats"]
     result = {
-        "placed": sum(line["event"] == "flight" for line in lines),
+        "flying": sum(line["event"] == "flight" for line in lines),
         "lost": Counter(f"{line['cause']}@{line['stage']}" for line in lines if line["event"] == "lost"),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
         "corrections": sum(line.get("corrections", 0) for line in stats),
@@ -104,8 +104,8 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         "lag_p99_ms_max": max((line["lag_p99_ms"] for line in health), default=0.0),
     }
     broken = []
-    if result["placed"] < players:
-        broken.append(f"{players - result['placed']} of {players} bots unplaced")
+    if result["flying"] < players:
+        broken.append(f"{players - result['flying']} of {players} bots never flew")
     if result["lost"]:
         broken.append(f"bots lost: {dict(result['lost'])}")
     if result["ready"] < players:
