@@ -88,7 +88,6 @@ async def fly_all(
             for bot in bots:
                 await bot.settled.wait()
             hold = mark()
-            await report(setup.emit, bots, health)
             setup.emit("hold", seconds=seconds)
             end = asyncio.get_running_loop().time() + seconds
             for bot in bots:
