@@ -1,5 +1,3 @@
-platform = "linux"
-
 [limits]
 bot-cpu-share = 0.7
 loop-lag-p99-ms = 20

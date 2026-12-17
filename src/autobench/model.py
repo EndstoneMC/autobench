@@ -8,11 +8,6 @@ from pathlib import Path
 from typing import Any, Self
 
 
-class Platform(StrEnum):
-    LINUX = "linux"
-    WINDOWS = "windows"
-
-
 class Until(StrEnum):
     JOINED = "joined"
     VIEWS_READY = "views-ready"
@@ -142,13 +137,11 @@ class Limits:
 @dataclass(frozen=True)
 class Machine:
     name: str
-    platform: Platform
     limits: Limits
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
-        fields["platform"] = Platform(fields["platform"])
         fields["limits"] = Limits(**snake(fields["limits"]))
         return cls(name=path.stem, **fields)
 
