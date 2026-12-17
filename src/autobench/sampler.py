@@ -24,11 +24,15 @@ class Sample(NamedTuple):
 class Thread(NamedTuple):
     process: psutil.Process
     id: int
-    name: str
+    name: str | None
 
 
-def thread_name(process: psutil.Process, tid: int) -> str:
-    return Path(f"/proc/{process.pid}/task/{tid}/comm").read_text().strip()
+def thread_name(process: psutil.Process, tid: int) -> str | None:
+    """A thread's name, or None once it has exited: the server starts and ends threads while it loads."""
+    try:
+        return Path(f"/proc/{process.pid}/task/{tid}/comm").read_text().strip()
+    except FileNotFoundError:
+        return None
 
 
 def process_cpu(process: psutil.Process) -> float:
