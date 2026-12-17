@@ -89,9 +89,7 @@ class Bot:
     def __init__(self, index: int, setup: Setup, flight: Flight) -> None:
         self.index = index
         self.setup = setup
-        self.emit = setup.emit
-        self.codec = codec = setup.codec
-        self.packets = {packet.__name__: packet for packet in codec.packets.values()}
+        self.packets = {packet.__name__: packet for packet in setup.codec.packets.values()}
         self.handlers: dict[int, tuple[type, Callable[[Any], None]]] = {
             packet.ID: (packet, handler)
             for name, packet in self.packets.items()
@@ -131,7 +129,7 @@ class Bot:
         self.stages[stage] = time.time()
 
     def lose(self, cause: str, error: nethernet.SessionError | None = None, detail: str = "") -> None:
-        self.emit(
+        self.setup.emit(
             "lost",
             bot=self.index,
             stage=self.stage,
@@ -152,7 +150,7 @@ class Bot:
                     f"http://{self.setup.target}", identity_signer=self.login.signer()
                 )
                 self.reach(Stage.CONNECT)
-                self.send(self.packets["RequestNetworkSettingsPacket"](client_network_version=self.codec.VERSION))
+                self.send(self.packets["RequestNetworkSettingsPacket"](client_network_version=self.setup.codec.VERSION))
                 await self.flush()
                 async with asyncio.TaskGroup() as self.tasks:
                     self.tasks.create_task(self.receive())
@@ -184,7 +182,7 @@ class Bot:
             for packet_id, body in self.framer.decode(data):
                 if handler := self.handlers.get(packet_id):
                     packet, handle = handler
-                    handle(self.codec.decode(packet, body))
+                    handle(self.setup.codec.decode(packet, body))
             await self.flush()
 
     async def fly(self) -> None:
@@ -196,7 +194,7 @@ class Bot:
             await asyncio.sleep(deadline - asyncio.get_running_loop().time())
 
     def send(self, packet: Any) -> None:
-        self.outbox.append((type(packet).ID, self.codec.encode(packet)))
+        self.outbox.append((type(packet).ID, self.setup.codec.encode(packet)))
 
     async def flush(self) -> None:
         if self.outbox:
@@ -251,15 +249,17 @@ class Bot:
         self.placed_tick = self.tick + TELEPORT_SETTLE_TICKS
         self.centre = (self.body.x, self.body.z)
         self.deadline.reschedule(self.end)
-        self.emit("stats", **self.stats())
+        self.setup.emit("stats", **self.stats())
         centre = [self.body.x, self.y, self.body.z]
-        self.emit("flight", bot=self.index, tick=self.placed_tick, centre=centre, stages=self.stages)
+        self.setup.emit("flight", bot=self.index, tick=self.placed_tick, centre=centre, stages=self.stages)
         self.report_ready(False)
 
     def on_NetworkSettingsPacket(self, packet: Any) -> None:
         self.framer.compress(packet.compression_algorithm, packet.compression_threshold)
         login = self.packets["LoginPacket"]
-        self.send(login(client_network_version=self.codec.VERSION, connection_request=self.login.connection_request()))
+        self.send(
+            login(client_network_version=self.setup.codec.VERSION, connection_request=self.login.connection_request())
+        )
 
     def on_ServerToClientHandshakePacket(self, packet: Any) -> None:
         self.send(self.packets["ClientToServerHandshakePacket"]())
@@ -350,8 +350,8 @@ class Bot:
 
     def report_ready(self, was_ready: bool) -> None:
         if self.stage is Stage.PLACE and self.view.ready and not was_ready:
-            self.emit("stats", **self.stats())
-            self.emit("view", bot=self.index, area=len(self.view.area))
+            self.setup.emit("stats", **self.stats())
+            self.setup.emit("view", bot=self.index, area=len(self.view.area))
 
     def on_MovePlayerPacket(self, packet: Any) -> None:
         """A teleport places the bot at the path's height; any other teleport or respawn resets it in place."""
@@ -365,7 +365,9 @@ class Bot:
         )
         if not placing:
             self.counts["resets"] += 1
-            self.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=self.deviation(packet))
+            self.setup.emit(
+                "correction", bot=self.index, kind="reset", tick=self.tick, deviation=self.deviation(packet)
+            )
         self.flags.append(self.packets["PlayerAuthInputPacket"].InputData.HANDLED_TELEPORT)
         self.request_flight()
         self.body = Body(packet.pos.x, packet.pos.z)
@@ -383,7 +385,7 @@ class Bot:
         if packet.tick < self.teleported_tick:
             return
         self.counts["corrections"] += 1
-        self.emit(
+        self.setup.emit(
             "correction",
             bot=self.index,
             kind="prediction",
