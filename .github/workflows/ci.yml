@@ -35,7 +35,8 @@ jobs:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
       - run: uv run autobench idle endstone-vs-bds
-      - run: uv run autobench fly endstone-vs-bds movement --machine github-linux
+      - run: pipx install py-spy
+      - run: sudo env "PATH=$PATH" py-spy record -r 100 -f raw -o profile.txt -- .venv/bin/autobench fly endstone-vs-bds movement --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -44,3 +45,4 @@ jobs:
             autobench.lock
             runs/*/*/server.log
             runs/*/*/bots.jsonl
+            profile.txt
