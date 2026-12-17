@@ -117,7 +117,7 @@ class Bot:
         self.tick = 0
         self.inputs: deque[Sent] = deque(maxlen=REPLAY_TICKS)
         self.teleported_tick = 0
-        self.flags: list[int] = []
+        self.flags: set[int] = set()
         self.last_input = b""
         self.requested: dict[tuple[int, int], int] = {}
         self.disconnect: Any = None
@@ -221,7 +221,7 @@ class Bot:
                 move=move,
                 raw_move_vector=move,
                 analog_move_vector=move,
-                input_data=self.flags,
+                input_data=list(self.flags),
                 input_mode=bp.InputMode.GAME_PAD,
                 play_mode=bp.ClientPlayMode.NORMAL,
                 new_interaction_model=bp.NewInteractionModel.CLASSIC,
@@ -230,14 +230,14 @@ class Bot:
                 client_tick=self.tick,
             )
         )
-        self.flags = []
+        self.flags = set()
         self.tick += 1
 
     def request_flight(self) -> None:
         """Ask to fly; the server lands a player it moves, so every teleport asks again."""
         ability = self.packets["RequestAbilityPacket"]
         self.send(ability(ability=bp.AbilitiesIndex.FLYING, value_type=ability.Type.BOOL, bool_=True))
-        self.flags.append(self.input_data.START_FLYING)
+        self.flags.add(self.input_data.START_FLYING)
 
     def stats(self) -> dict[str, Any]:
         """The interval since the last stats: counts, then the view's metrics; then start the next."""
@@ -382,7 +382,7 @@ class Bot:
             self.counts["resets"] += 1
             deviation = self.deviation(packet)
             self.setup.emit("correction", bot=self.index, kind="reset", tick=self.tick, deviation=deviation)
-        self.flags.append(self.input_data.HANDLED_TELEPORT)
+        self.flags.add(self.input_data.HANDLED_TELEPORT)
         self.request_flight()
         self.body = Body(packet.pos.x, packet.pos.y, packet.pos.z)
         self.inputs.clear()
