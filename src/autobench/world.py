@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from autobench.bot.view import CHUNK_BLOCKS
-from autobench.model import Arm, Experiment, Scenario, Server
-from autobench.resolve import HOSTED_BDS, Package, hosted_bds, tree_digest
+from autobench.model import SERVERS, Arm, Experiment, Scenario, Server
+from autobench.resolve import Package, sha256, tree_digest
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, install, level, locked
 
 WORLDS = Path("worlds")
@@ -33,7 +33,14 @@ class World:
 
     @property
     def key(self) -> str:
-        identity = {"build": self.build.version, "pack": tree_digest(PACK), "seed": self.seed, "radius": self.radius}
+        identity = {
+            "build": self.build.version,
+            "server": sha256(SERVERS / f"{VANILLA}.toml"),
+            "procedure": sha256(Path(__file__)),
+            "pack": tree_digest(PACK),
+            "seed": self.seed,
+            "radius": self.radius,
+        }
         return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
     @property
@@ -53,12 +60,10 @@ class World:
 def plan(
     experiment: Experiment, scenarios: Sequence[Scenario], lock: Sequence[Package], parameters: Mapping[str, Any]
 ) -> World:
-    """The world that serves the scenarios: each bot's view over its whole loop, at the widest view distance."""
-    names = {hosted_bds(arm.name) if arm.server in HOSTED_BDS else arm.name for arm in experiment.arms}
-    builds = [locked(lock, name) for name in sorted(names)]
-    [build] = {build.version: build for build in builds}.values()
+    """The world the lock's vanilla BDS builds for the scenarios: each bot's view over its whole loop, at the widest
+    view distance."""
     loop = max((math.ceil(2 * s.path.radius / CHUNK_BLOCKS) for s in scenarios if s.path), default=0)
-    return World(build, parameters["seed"], max(experiment.parameters.view_distance) + loop)
+    return World(locked(lock, VANILLA), parameters["seed"], max(experiment.parameters.view_distance) + loop)
 
 
 def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, Any], work: Path) -> None:
