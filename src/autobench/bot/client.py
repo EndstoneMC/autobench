@@ -1,7 +1,6 @@
 """One flying bot: joins over NetherNet, flies its path at 20 Hz and accounts for its view."""
 
 import asyncio
-import json
 import time
 import uuid
 from collections import Counter
@@ -9,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
-from typing import Any, TextIO
+from typing import Any
 
 import bedrock_protocol as bp
 import nethernet
@@ -55,15 +54,6 @@ async def every(seconds: float, action: Callable[[], Awaitable[None]], lags: lis
         await asyncio.sleep(due - loop.time())
         lags.append(loop.time() - due)
         await action()
-
-
-def emitter(out: TextIO) -> Emit:
-    """Write each event to `out` as one JSON line, stamped with the wall clock."""
-
-    def emit(event: str, **fields: Any) -> None:
-        out.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
-
-    return emit
 
 
 @dataclass(frozen=True)
@@ -183,7 +173,6 @@ class Bot:
             await self.flush()
 
     async def tick_once(self) -> None:
-        """Start flying once placed, released from the placing teleport and with a ready view; then send the input."""
         if self.stage is Stage.PLACE and self.view.ready and self.tick >= self.placed_tick + TELEPORT_HOLD_TICKS:
             self.fly()
         self.send_input()
@@ -211,10 +200,11 @@ class Bot:
         pos = self.planned(self.tick + 1)
         dx, dz = pos.x - self.pos.x, pos.z - self.pos.z
         self.pos = pos
-        if dx or dz:
+        moving = bool(dx or dz)
+        if moving:
             self.rot = bp.Vec2(x=0.0, y=yaw(dx, dz))
             self.flags.add(self.input_data.UP)
-        move = bp.Vec2(x=0.0, y=1.0 if dx or dz else 0.0)
+        move = bp.Vec2(x=0.0, y=float(moving))
         x, y, z = look(self.rot.x, self.rot.y)
         self.last_input = self.send(
             self.packets["PlayerAuthInputPacket"](

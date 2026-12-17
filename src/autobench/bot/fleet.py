@@ -9,9 +9,9 @@ import urllib.request
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
-from autobench.bot.client import Bot, Emit, Setup, emitter, every
+from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
 from autobench.model import FlightPath, Limits, Phase
 from autobench.servers import poll
@@ -19,6 +19,15 @@ from autobench.servers import poll
 PING_TIMEOUT = 30
 STATS_SECONDS = 5
 LAG_PERCENTILE = 99
+
+
+def emitter(out: TextIO) -> Emit:
+    """Write each event to `out` as one JSON line, stamped with the wall clock."""
+
+    def emit(event: str, **fields: Any) -> None:
+        out.write(json.dumps({"event": event, "t": time.time(), **fields}) + "\n")
+
+    return emit
 
 
 def ping(target: str) -> dict[str, Any]:
@@ -54,8 +63,7 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     for bot in live:
         if bot.view is not None:
             emit("stats", **bot.stats())
-    flying = sum(bot.flying_tick is not None for bot in live)
-    emit("health", bots=len(live), flying=flying, **health.take())
+    emit("health", bots=len(live), **health.take())
 
 
 async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, join_rate: float | None) -> None:
