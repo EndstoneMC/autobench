@@ -44,6 +44,10 @@ class Refused(Exception):
     """The server refused the login by its play status."""
 
 
+class Violation(Exception):
+    """The server rejected a packet the bot sent."""
+
+
 class Stage(StrEnum):
     START = "start"
     CONNECT = "connect"
@@ -158,6 +162,8 @@ class Bot:
             self.lose("connect", failed.exceptions[0].error)
         except* Refused as refused:
             self.lose("refused", detail=str(refused.exceptions[0]))
+        except* Violation as violation:
+            self.lose("violation", detail=str(violation.exceptions[0]))
         except* nethernet.ConnectionClosed as closed:
             self.closed(closed.exceptions[0].error)
         finally:
@@ -398,7 +404,7 @@ class Bot:
         return [packet.pos.x - sent[0].x, packet.pos.y - sent[0].y, packet.pos.z - sent[0].z] if sent else None
 
     def on_PacketViolationWarningPacket(self, packet: Any) -> None:
-        raise RuntimeError(f"packet violation: {packet.violation_type!r} on packet {packet.violating_packet_id}")
+        raise Violation(f"{packet.violation_type!r} on {packet.violating_packet_id!r}: {packet.violation_context}")
 
     def on_DisconnectPacket(self, packet: Any) -> None:
         self.disconnect = packet
