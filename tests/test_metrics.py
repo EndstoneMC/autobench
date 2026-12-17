@@ -24,9 +24,9 @@ def test_periods_are_intervals_between_tick_starts() -> None:
     assert periods(TICKS) == [50, 49, 51, 50, 50]
 
 
-def test_tps_counts_ticks_per_whole_second() -> None:
-    stream = [Tick(n, 1000 + 50 * n) for n in range(45)] + [Tick(45, 4000)]
-    assert tps(stream) == [20, 20, 5]
+def test_tps_is_the_mean_period_of_each_second_and_zero_where_none_ends() -> None:
+    stream = [Tick(n, 1000 + 50 * n) for n in range(21)] + [Tick(21, 4500), Tick(22, 5000)]
+    assert tps(stream) == pytest.approx([20, 20, 0, 0.4])
 
 
 def test_within_takes_ticks_started_in_a_half_open_window() -> None:

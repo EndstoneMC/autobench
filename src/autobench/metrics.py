@@ -3,7 +3,7 @@
 import re
 import statistics
 from bisect import bisect_left
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from itertools import pairwise
 from typing import NamedTuple
@@ -44,10 +44,15 @@ def periods(ticks: Sequence[Tick]) -> list[int]:
     return [b.ms - a.ms for a, b in pairwise(ticks)]
 
 
-def tps(ticks: Sequence[Tick]) -> list[int]:
-    """Ticks started in each whole wall second from the first tick."""
-    counts = Counter((tick.ms - ticks[0].ms) // 1000 for tick in ticks)
-    return [counts[second] for second in range((ticks[-1].ms - ticks[0].ms) // 1000)]
+def tps(ticks: Sequence[Tick]) -> list[float]:
+    """1000 / mean period of the periods ending in each whole wall second from the first tick; 0 where none ends."""
+    seconds: defaultdict[int, list[int]] = defaultdict(list)
+    for a, b in pairwise(ticks):
+        seconds[(b.ms - ticks[0].ms) // 1000].append(b.ms - a.ms)
+    return [
+        1000 * len(ended) / sum(ended) if (ended := seconds[second]) else 0.0
+        for second in range((ticks[-1].ms - ticks[0].ms) // 1000)
+    ]
 
 
 def cost(times: Sequence[int], cpu: Sequence[float], ticks: Sequence[Tick]) -> list[float]:

@@ -39,7 +39,7 @@ def summary(server: Server, samples: Sequence[Sample], log: Path) -> str:
     [process] = metrics.cost(ends, [samples[0].process, samples[-1].process], window)
     lines = [
         f"{len(window)} ticks in {(samples[-1].ms - samples[0].ms) / 1000:.1f} s",
-        f"TPS p5 {metrics.percentile(metrics.tps(window), 5):.0f}",
+        f"TPS p5 {metrics.percentile(metrics.tps(window), 5):.1f}",
         f"MSPT p50 {metrics.percentile(periods, 50):.0f} p99 {metrics.percentile(periods, 99):.0f} max {max(periods)}",
         f"process {process:.2f} ms/tick",
         f"process {(samples[-1].process - samples[0].process) * 1000 / len(samples[1:]):.1f} ms/s",
