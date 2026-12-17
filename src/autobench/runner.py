@@ -24,9 +24,21 @@ import psutil
 from autobench import metrics
 from autobench.bot import fleet
 from autobench.metrics import Tick
-from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Arm, Experiment, Machine, Scenario, Server, Until
+from autobench.model import (
+    EXPERIMENTS,
+    MACHINES,
+    SCENARIOS,
+    SERVERS,
+    Arm,
+    Experiment,
+    Machine,
+    Phase,
+    Scenario,
+    Server,
+    Until,
+)
 from autobench.resolve import Package, checkout, entry, runtime
-from autobench.sampler import Sample, Sampler, named
+from autobench.sampler import MS_PER_S, Sample, Sampler, named
 from autobench.servers import PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
 from autobench.status import Faults, Status, judge
 
@@ -75,17 +87,24 @@ def start(console: Console) -> None:
     console.wait("the first tick", lambda line: bool(metrics.ticks([line])), PROBE_TIMEOUT)
 
 
-def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tuple[int, int]:
-    """Fly the players if the scenario joins any, else hold the server idle; returns the duration's window in ms."""
+def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tuple[float, dict[Until, float]]:
+    """Fly the players if the scenario joins any, else hold idle; returns its start and each realised phase's end."""
+    start = time.time()
     seconds = parameters["duration"]
     if joins := [phase for phase in scenario.phases if phase.until is Until.JOINED]:
         [join] = joins
         [path] = [phase.path for phase in scenario.phases if phase.path]
-        begin = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join, events)
-    else:
-        begin = time.time()
-        time.sleep(seconds)
-    return round(begin * 1000), round((begin + seconds) * 1000)
+        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join, events)
+        return start, {Until.VIEWS_READY: ready, Until.DURATION: ready + seconds}
+    time.sleep(seconds)
+    return start, {Until.DURATION: start + seconds}
+
+
+def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -> tuple[str, int, int]:
+    """The measured phase's name and span in ms: from the end of the phase before it, or `start`, to its own end."""
+    [index] = [index for index, phase in enumerate(phases) if phase.measure]
+    begin = ends[phases[index - 1].until] if index else start
+    return phases[index].name, round(begin * MS_PER_S), round(ends[phases[index].until] * MS_PER_S)
 
 
 def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end: int) -> dict[str, Any]:
@@ -177,7 +196,7 @@ class Session:
                 start(console)
                 root = psutil.Process(console.process.pid)
                 with Sampler(root, named(root, server.tick_thread), samples):
-                    begin, end = act(self.scenario, self.parameters, events)
+                    measured, begin, end = window(self.scenario.phases, *act(self.scenario, self.parameters, events))
                 console.wait(
                     f"tick at {end} ms", lambda line: any(t.ms >= end for t in metrics.ticks([line])), PROBE_TIMEOUT
                 )
@@ -190,7 +209,6 @@ class Session:
         write_csv(directory / "samples.csv.gz", Sample._fields, samples)
         summaries = {}
         if not faults[Status.CRASHED]:
-            [measured] = [phase.name for phase in self.scenario.phases if phase.measure]
             summaries["phases"] = {measured: summarise(ticks, samples, begin, end)}
             limits = self.machine.limits
             if (steal := summaries["phases"][measured]["steal"]) > limits.steal_share:

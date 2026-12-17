@@ -7,8 +7,8 @@ import pytest
 
 from autobench.bot import fleet
 from autobench.metrics import Tick
-from autobench.model import Arm, Limits
-from autobench.runner import plan, summarise
+from autobench.model import Arm, Limits, Phase, Until
+from autobench.runner import plan, summarise, window
 from autobench.sampler import Sample
 from autobench.status import Status, judge
 
@@ -23,6 +23,13 @@ def test_plan_warms_up_then_runs_every_arm_once_per_block_in_a_seeded_order() ->
     for block in (1, 2, 3):
         assert Counter(run.arm for run in runs if run.block == block) == Counter(ARMS)
     assert runs == plan(ARMS, 3, 7)
+
+
+def test_window_runs_from_the_previous_phase_s_end_or_the_start_to_the_measured_phase_s_end() -> None:
+    hold = Phase("hold", Until.DURATION, measure=True)
+    ends = {Until.VIEWS_READY: 5.0, Until.DURATION: 65.0}
+    assert window((Phase("load", Until.VIEWS_READY), hold), 1.0, ends) == ("hold", 5000, 65000)
+    assert window((hold,), 1.0, ends) == ("hold", 1000, 65000)
 
 
 def test_judge_puts_a_crash_before_the_harness_and_the_harness_before_the_server() -> None:
