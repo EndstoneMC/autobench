@@ -9,7 +9,7 @@ layout = ["spread"]
 view-distance = [6]
 mobs-per-player = [0]
 duration = [60]
-seed = [20261010]
+seed = [19990528]
 
 [arms]
 bds = { server = "bds", pinned-by = "endstone" }
