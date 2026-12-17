@@ -37,7 +37,6 @@ async function pregen({ radius }) {
   const dimension = world.getDimension("overworld");
   await world.tickingAreaManager.createTickingArea(PREGEN, area(dimension, [-radius, -radius], [radius, radius]));
   const y = dimension.heightRange.min;
-  let chunks = 0;
   for (let dx = -radius; dx <= radius; dx++) {
     for (let dz = -radius; dz <= radius; dz++) {
       if (dx * dx + dz * dz > radius * radius) continue;
@@ -45,10 +44,9 @@ async function pregen({ radius }) {
       const permutation = block.permutation;
       block.setType(MARKER);
       block.setPermutation(permutation);
-      chunks++;
     }
   }
-  console.log(`autobench pregen done: ${chunks} chunks`);
+  console.log("autobench pregen done");
 }
 
 system.afterEvents.scriptEventReceive.subscribe(({ id, message }) => {

@@ -82,7 +82,6 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
         timeout = PREGEN_CHUNK_SECONDS * (2 * world.radius + 1) ** 2
         if PREGEN_DONE not in (line := console.wait("the pregen", lambda line: PREGEN_LINE in line, timeout)):
             raise RuntimeError(line)
-        print(line)
         if code := console.stop():
             raise RuntimeError(f"the pregen server exited with {code}")
     shutil.copytree(level(work / "server"), partial / "world")
