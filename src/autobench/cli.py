@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import math
+import os
 import signal
 import traceback
 from collections import Counter
@@ -11,7 +13,7 @@ from pathlib import Path
 
 from autobench.compare import markdown, report
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
-from autobench.plan import summary
+from autobench.plan import cell_seconds, summary
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.runner import RESULTS, WORK, Session, cpu
 from autobench.servers import download_name
@@ -47,7 +49,10 @@ def command() -> None:
     run.add_argument("experiment")
     run.add_argument("--machine", required=True)
     run.add_argument("--scenario", help="run this scenario only")
-    plan = commands.add_parser("plan", help="the repeats an experiment's gates need and the longest its job can run")
+    plan = commands.add_parser(
+        "plan",
+        help="the repeats an experiment's gates need and the longest its job can run",
+    )
     plan.add_argument("experiment")
     plan.add_argument("--machine", required=True)
     plan.add_argument("--scenario", help="plan a cell of this scenario only")
@@ -96,8 +101,12 @@ def command() -> None:
     parameters["players"] = max(experiment.parameters.players)
     if args.command == "plan":
         machine = load_all(Machine.load, MACHINES)[args.machine]
-        lines, faults = summary(experiment, cell(scenarios, args.scenario), machine, parameters)
+        planned = cell(scenarios, args.scenario)
+        lines, faults = summary(experiment, planned, machine, parameters)
         print("\n".join(lines))
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as f:
+                f.write(f"minutes={math.ceil(cell_seconds(experiment, planned, machine, parameters) / 60)}\n")
         if faults:
             raise SystemExit("; ".join(faults))
         return

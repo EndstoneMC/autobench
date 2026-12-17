@@ -12,7 +12,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: plan
+      shell: bash
       run: uv run autobench plan ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
     # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
     - id: downloads
@@ -31,7 +32,7 @@ runs:
         path: worlds/${{ steps.world.outputs.key }}
         key: world-${{ steps.world.outputs.key }}
     - shell: bash
-      run: uv run autobench run ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
+      run: timeout ${{ steps.plan.outputs.minutes }}m uv run autobench run ${{ inputs.experiment }} --machine github-linux ${{ inputs.scenario && format('--scenario {0}', inputs.scenario) }}
     - if: always()
       uses: actions/upload-artifact@v7.0.2
       with:

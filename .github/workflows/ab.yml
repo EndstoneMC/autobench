@@ -49,6 +49,7 @@ jobs:
           uv run --with pip python -m pip download --no-deps --only-binary :all: endstone==${{ inputs.head-version }} -d wheels/head
           uv run --with pip python -m pip download --no-deps --only-binary :all: endstone==${{ inputs.base-version }} -d wheels/base
       - run: uv run autobench resolve endstone-ab --machine github-linux
+      - run: uv run autobench plan endstone-ab --machine github-linux
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: autobench-lock

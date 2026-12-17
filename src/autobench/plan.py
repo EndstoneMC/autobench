@@ -53,6 +53,13 @@ def session_seconds(
     return (runs - 1) * machine.longest_run[scenario.name] + timeouts_seconds(scenario, parameters)
 
 
+def cell_seconds(
+    experiment: Experiment, scenarios: Sequence[Scenario], machine: Machine, parameters: Mapping[str, Any]
+) -> float:
+    """The longest a cell of the scenarios' sessions can take."""
+    return sum(session_seconds(experiment, scenario, machine, parameters) for scenario in scenarios)
+
+
 def clock(seconds: float) -> str:
     return str(timedelta(seconds=round(seconds)))
 
@@ -75,7 +82,7 @@ def summary(
             faults.append(f"{' '.join(key)} needs {n} repeats, the experiment runs {experiment.repeats}")
     for scenario in scenarios:
         lines.append(f"{scenario.name}: at most {clock(session_seconds(experiment, scenario, machine, parameters))}")
-    cell = sum(session_seconds(experiment, scenario, machine, parameters) for scenario in scenarios)
+    cell = cell_seconds(experiment, scenarios, machine, parameters)
     lines.append(f"cell: at most {clock(cell)} of {clock(machine.job_limit)}")
     if cell > machine.job_limit:
         faults.append(f"the cell may run {clock(cell)}, over {machine.name}'s job limit {clock(machine.job_limit)}")

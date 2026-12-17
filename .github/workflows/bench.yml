@@ -22,6 +22,10 @@ jobs:
       - run: uv run autobench resolve ${{ inputs.experiment }} --machine github-linux
       - id: scenarios
         run: echo "list=$(uv run autobench scenarios ${{ inputs.experiment }})" >> "$GITHUB_OUTPUT"
+      - run: |
+          for scenario in $(jq -r '.[]' <<< '${{ steps.scenarios.outputs.list }}'); do
+            uv run autobench plan ${{ inputs.experiment }} --machine github-linux --scenario "$scenario"
+          done
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: autobench-lock
