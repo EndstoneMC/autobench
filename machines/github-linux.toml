@@ -1,7 +1,7 @@
 platform = "linux"
 server-cpus = 2
-bot-cpus = 1
-bots-per-worker = 40
+bot-cpus = 2
+bots-per-worker = 20
 
 [limits]
 bot-cpu-share = 0.7
