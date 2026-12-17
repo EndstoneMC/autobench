@@ -15,7 +15,10 @@ dependencies = [
     "nethernet-python",
     "packaging>=25",
     "psutil>=7",
+    "rloop>=0.5.0",
+    "rsloop>=0.1.70",
     "tomli-w>=1.2",
+    "uvloop>=0.24.0",
 ]
 
 [tool.uv.sources]
