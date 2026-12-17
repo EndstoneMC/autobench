@@ -23,6 +23,7 @@ LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
 RUNS = Path("runs")
 SERVER_PORT = 19132
+LOOPBACK = "127.0.0.1"
 # Sockets the bots leave in TIME_WAIT hold the server port for 60 s on Linux.
 PORT_FREE_TIMEOUT = 120
 PORT_POLL_SECONDS = 1
@@ -138,10 +139,9 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
     def fly(server: Server, directory: Path, console: Console) -> list[Path]:
         """Fly every player along `path` for the duration, placing each at the path's height."""
         return fleet.fly(
-            f"{fleet.outbound_address()}:{SERVER_PORT}",
+            f"{LOOPBACK}:{SERVER_PORT}",
             parameters["players"],
             machine,
-            server,
             parameters["seed"],
             parameters["view_distance"],
             path,

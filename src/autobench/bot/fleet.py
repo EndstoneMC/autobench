@@ -1,7 +1,6 @@
 """The bot fleet: reads the server's ping, splits the bots over worker processes and sums their events."""
 
 import json
-import socket
 import subprocess
 import sys
 import threading
@@ -16,19 +15,10 @@ from typing import Any
 import bedrock_protocol as bp
 
 from autobench.bot.worker import Share
-from autobench.model import FlightPath, Machine, Server
+from autobench.model import FlightPath, Machine
 
-# Any routable address: connecting a UDP socket sends nothing and picks the outbound interface.
-ROUTE_PROBE = ("192.0.2.1", 9)
 PING_TIMEOUT = 30
 PING_POLL_SECONDS = 1
-
-
-def outbound_address() -> str:
-    """This machine's address on its default route, so bots reach the server off loopback."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(ROUTE_PROBE)
-        return s.getsockname()[0]
 
 
 def ping(target: str) -> dict[str, Any]:
@@ -57,7 +47,6 @@ def fly(
     target: str,
     players: int,
     machine: Machine,
-    server: Server,
     seed: int,
     view_distance: int,
     path: FlightPath,
@@ -70,7 +59,6 @@ def fly(
     if players > workers * machine.bots_per_worker:
         raise ValueError(f"{players} bots exceed {workers} workers of {machine.bots_per_worker}")
     answer = ping(target)
-    concurrency = server.join_concurrency and max(server.join_concurrency // workers, 1)
     events = [directory / f"bots-{w}.jsonl" for w in range(workers)]
     lock = threading.Lock()
 
@@ -93,7 +81,6 @@ def fly(
             view_distance,
             path,
             seconds,
-            concurrency,
         )
         command = [sys.executable, "-m", "autobench.bot.worker", json.dumps(asdict(share))]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8")

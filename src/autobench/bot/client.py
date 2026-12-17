@@ -1,7 +1,6 @@
 """One flying bot: joins over NetherNet, flies its path at 20 Hz and accounts for its view."""
 
 import asyncio
-import contextlib
 import json
 import sys
 import time
@@ -95,15 +94,14 @@ class Bot:
     def lose(self, cause: str, detail: str = "") -> None:
         emit("lost", bot=self.index, stage=self.stage, cause=cause, detail=detail, stages=self.stages)
 
-    async def run(self, end: float, gate: contextlib.AbstractAsyncContextManager[Any]) -> None:
+    async def run(self, end: float) -> None:
         """Join, then fly until loop time `end`; one join attempt, a loss ends the bot."""
         self.end = end
         self.live = True
         self.reach(Stage.START)
         try:
             async with asyncio.timeout(JOIN_TIMEOUT) as self.deadline:
-                async with gate:
-                    self.connection = await nethernet.connect(self.target, identity_signer=self.login.signer())
+                self.connection = await nethernet.connect(f"http://{self.target}", identity_signer=self.login.signer())
                 self.reach(Stage.CONNECT)
                 self.send(self.packets["RequestNetworkSettingsPacket"](client_network_version=self.codec.VERSION))
                 await self.flush()

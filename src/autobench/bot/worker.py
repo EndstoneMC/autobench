@@ -1,7 +1,6 @@
 """A bot worker process: one asyncio loop flying a share of the fleet, events as JSON lines on stdout."""
 
 import asyncio
-import contextlib
 import importlib
 import json
 import statistics
@@ -33,7 +32,6 @@ class Share:
     view_distance: int
     path: FlightPath
     seconds: float
-    join_concurrency: int | None
 
     @classmethod
     def parse(cls, text: str) -> Self:
@@ -91,14 +89,13 @@ async def fly(share: Share) -> None:
         )
         for i in range(share.first, share.first + share.count)
     ]
-    gate = asyncio.Semaphore(share.join_concurrency) if share.join_concurrency else contextlib.nullcontext()
     health = Health()
     loop = asyncio.get_running_loop()
     end = loop.time() + share.seconds
     async with asyncio.TaskGroup() as tasks:
         watch = tasks.create_task(health.watch())
         stats = tasks.create_task(every(STATS_SECONDS, report, share.worker, bots, health))
-        await asyncio.gather(*(bot.run(end, gate) for bot in bots))
+        await asyncio.gather(*(bot.run(end) for bot in bots))
         watch.cancel()
         stats.cancel()
     report(share.worker, bots, health)

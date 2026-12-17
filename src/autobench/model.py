@@ -183,14 +183,12 @@ class Server:
     """How to install, configure and launch a server.
 
     `settings` maps parameters to the server's own keys, by file; `config` holds its fixed keys, by file.
-    `tick-thread` names the thread that runs the server's ticks; `join-concurrency` caps the joins in flight from
-    one address.
+    `tick-thread` names the thread that runs the server's ticks.
     """
 
     name: str
     source: str
     tick_thread: str | None = None
-    join_concurrency: int | None = None
     settings: Files = field(default_factory=dict)
     config: Files = field(default_factory=dict)
 
