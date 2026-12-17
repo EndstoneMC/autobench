@@ -1,8 +1,9 @@
-"""The pregenerated world: its cache key and its build by the pack."""
+"""The pregenerated world: its cache key, its build by the pack and its surface."""
 
 import hashlib
 import json
 import math
+import re
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -19,6 +20,7 @@ PREGEN_EVENT = "autobench:pregen"
 MARGIN_CHUNKS = 1
 PREGEN_LINE = "autobench pregen "
 PREGEN_DONE = "autobench pregen done"
+SURFACE = re.compile(r"autobench surface (-?\d+(?: -?\d+)+)$", re.MULTILINE)
 # A ticking area loads tens of chunks a second.
 PREGEN_CHUNK_SECONDS = 1
 # The build loads its whole chunk set as one ticking area.
@@ -50,13 +52,31 @@ class World:
         return WORLDS / self.key
 
     @property
+    def files(self) -> Path:
+        return self.directory / "files"
+
+    @property
     def level(self) -> Path:
-        return self.directory / "world"
+        return self.files / "world"
 
     @property
     def sha256(self) -> str:
         """The sha256 of the world's files when it was built."""
         return (self.directory / "sha256").read_text(encoding="utf-8")
+
+    def surface(self) -> dict[tuple[int, int], int]:
+        """The height of the topmost block of every block column in the chunk set."""
+        return heights((self.files / "surface").read_text(encoding="utf-8"))
+
+
+def heights(surface: str) -> dict[tuple[int, int], int]:
+    """Block (x, z) to height from lines of a chunk's x and z, then its columns' heights in x-major order."""
+    result = {}
+    for line in surface.splitlines():
+        cx, cz, *column = map(int, line.split())
+        for index, y in enumerate(column):
+            result[cx * CHUNK_BLOCKS + index // CHUNK_BLOCKS, cz * CHUNK_BLOCKS + index % CHUNK_BLOCKS] = y
+    return result
 
 
 def plan(
@@ -84,7 +104,10 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
             raise RuntimeError(line)
         if code := console.stop():
             raise RuntimeError(f"the pregen server exited with {code}")
-    shutil.copytree(level(work / "server"), partial / "world")
-    (partial / "sha256").write_text(tree_digest(partial / "world"), encoding="utf-8")
+    files = partial / "files"
+    shutil.copytree(level(work / "server"), files / "world")
+    log = (work / "server.log").read_text(encoding="utf-8")
+    (files / "surface").write_text("".join(f"{match[1]}\n" for match in SURFACE.finditer(log)), encoding="utf-8")
+    (partial / "sha256").write_text(tree_digest(files), encoding="utf-8")
     partial.replace(world.directory)
     shutil.rmtree(work)

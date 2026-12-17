@@ -2,7 +2,7 @@ from pathlib import Path
 
 from autobench.model import Experiment, Scenario
 from autobench.resolve import Package
-from autobench.world import World, plan
+from autobench.world import World, heights, plan
 
 BUILD = Package("bds", "1.26.71.1")
 
@@ -20,3 +20,9 @@ def test_the_plan_covers_the_widest_view_over_the_loop_with_a_margin_on_the_lock
     scenarios = [Scenario.load(root / "scenarios" / f"{name}.toml") for name in ("join-pregen", "movement")]
     world = plan(experiment, scenarios, [Package("endstone-bds", "1.26.71.1"), BUILD], {"seed": 19990528})
     assert world == World(BUILD, 19990528, 6 + 3 + 1)
+
+
+def test_heights_map_each_chunk_s_columns_to_block_positions_x_major() -> None:
+    surface = heights("-1 2 " + " ".join(map(str, range(256))) + "\n")
+    assert len(surface) == 256
+    assert surface[-16, 32] == 0 and surface[-16, 33] == 1 and surface[-15, 32] == 16 and surface[-1, 47] == 255

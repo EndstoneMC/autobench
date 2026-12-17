@@ -176,7 +176,7 @@ class Session:
         server = self.servers[run.arm.server]
         events = directory / "bots.jsonl.gz"
         faults: Faults = defaultdict(list)
-        if self.world and (files := tree_digest(self.world.level)) != (built := self.world.sha256):
+        if self.world and (files := tree_digest(self.world.files)) != (built := self.world.sha256):
             faults[Status.INVALID].append(f"pregenerated world files {files}, built {built}")
         command = install(run.arm, server, self.parameters, self.lock, CACHE, work, self.world and self.world.level)
         poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)

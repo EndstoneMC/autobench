@@ -32,7 +32,18 @@ function area(dimension, [x0, z0], [x1, z1]) {
   };
 }
 
-// Sets and restores one block in every chunk within `radius` of chunk (0, 0), so the server saves each one.
+function surface(dimension, cx, cz) {
+  const heights = [];
+  for (let x = cx * CHUNK_BLOCKS; x < (cx + 1) * CHUNK_BLOCKS; x++) {
+    for (let z = cz * CHUNK_BLOCKS; z < (cz + 1) * CHUNK_BLOCKS; z++) {
+      heights.push(dimension.getTopmostBlock({ x, z }).y);
+    }
+  }
+  return heights;
+}
+
+// Sets and restores one block in every chunk within `radius` of chunk (0, 0), so the server saves each one, and
+// logs the chunk's surface heights.
 async function pregen({ radius }) {
   const dimension = world.getDimension("overworld");
   await world.tickingAreaManager.createTickingArea(PREGEN, area(dimension, [-radius, -radius], [radius, radius]));
@@ -44,6 +55,7 @@ async function pregen({ radius }) {
       const permutation = block.permutation;
       block.setType(MARKER);
       block.setPermutation(permutation);
+      console.log(`autobench surface ${dx} ${dz} ${surface(dimension, dx, dz).join(" ")}`);
     }
   }
   console.log("autobench pregen done");
