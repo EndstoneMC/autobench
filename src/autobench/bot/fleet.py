@@ -1,22 +1,24 @@
-"""The bot fleet: reads the server's ping, splits the bots over worker processes and sums their events."""
+"""The bot fleet: reads the server's ping, flies every bot in one asyncio loop and checks the run's health."""
 
+import asyncio
+import importlib
 import json
-import subprocess
-import sys
-import threading
+import statistics
 import time
 import urllib.request
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from autobench.bot.worker import Share
-from autobench.model import FlightPath, Machine
+from autobench.bot.client import TICK_SECONDS, Bot, Events, Setup
+from autobench.bot.flight import Flight
+from autobench.model import FlightPath, Limits
 
 PING_TIMEOUT = 30
 PING_POLL_SECONDS = 1
+STATS_SECONDS = 5
+LAG_PERCENTILE = 99
 
 
 def ping(target: str) -> dict[str, Any]:
@@ -29,75 +31,103 @@ def ping(target: str) -> dict[str, Any]:
     return json.loads(body)
 
 
-def record(process: subprocess.Popen[str], path: Path, joined: Callable[[int], None]) -> None:
-    """Copy a worker's events to `path`, calling `joined` with each bot that joins."""
-    with path.open("w", encoding="utf-8") as out:
-        for line in process.stdout:
-            out.write(line)
-            if (event := json.loads(line))["event"] == "joined":
-                joined(event["bot"])
+class Health:
+    """The bot process's share of a core and its event-loop lag per interval."""
+
+    def __init__(self) -> None:
+        self.since = time.time()
+        self.cpu = time.process_time()
+        self.lags: list[float] = []
+
+    async def watch(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            due = loop.time() + TICK_SECONDS
+            await asyncio.sleep(TICK_SECONDS)
+            self.lags.append(loop.time() - due)
+
+    def take(self) -> dict[str, float]:
+        since, self.since = self.since, time.time()
+        cpu, self.cpu = self.cpu, time.process_time()
+        lags, self.lags = self.lags, []
+        p99 = statistics.quantiles(lags, n=100, method="inclusive")[LAG_PERCENTILE - 1] if len(lags) > 1 else 0.0
+        return {
+            "since": since,
+            "share": (self.cpu - cpu) / (self.since - since),
+            "lag_p99_ms": p99 * 1000,
+            "lag_max_ms": max(lags, default=0.0) * 1000,
+        }
+
+
+def report(emit: Events, bots: list[Bot], health: Health) -> None:
+    live = [bot for bot in bots if bot.live and bot.view is not None]
+    for bot in live:
+        emit("stats", **bot.stats())
+    emit("health", bots=sum(bot.placed_tick is not None for bot in live), **health.take())
+
+
+async def every(seconds: float, action: Callable[..., None], *args: Any) -> None:
+    loop = asyncio.get_running_loop()
+    due = loop.time()
+    while True:
+        due += seconds
+        await asyncio.sleep(due - loop.time())
+        action(*args)
+
+
+async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) -> None:
+    bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i)) for i in range(players)]
+    health = Health()
+    end = asyncio.get_running_loop().time() + seconds
+    async with asyncio.TaskGroup() as tasks:
+        watch = tasks.create_task(health.watch())
+        stats = tasks.create_task(every(STATS_SECONDS, report, setup.emit, bots, health))
+        await asyncio.gather(*(bot.run(end) for bot in bots))
+        watch.cancel()
+        stats.cancel()
+    report(setup.emit, bots, health)
 
 
 def fly(
     target: str,
     players: int,
-    machine: Machine,
     seed: int,
     view_distance: int,
     path: FlightPath,
     seconds: float,
-    directory: Path,
-    joined: Callable[[int], None],
-) -> list[Path]:
-    """Fly `players` bots against `target` for `seconds`, calling `joined` per bot; returns the event files."""
-    workers = machine.bot_cpus
-    if players > workers * machine.bots_per_worker:
-        raise ValueError(f"{players} bots exceed {workers} workers of {machine.bots_per_worker}")
+    join_timeout: float,
+    events: Path,
+    spawned: Callable[[int], None],
+) -> None:
+    """Fly `players` bots against `target` for `seconds`, calling `spawned` per bot; events go to `events`."""
     answer = ping(target)
-    events = [directory / f"bots-{w}.jsonl" for w in range(workers)]
-    lock = threading.Lock()
-
-    def placed(bot: int) -> None:
-        with lock:
-            joined(bot)
-
-    processes = []
-    readers = []
-    for w, events_path in enumerate(events):
-        first, last = w * players // workers, (w + 1) * players // workers
-        share = Share(
-            w,
-            target,
-            answer["protocol"],
-            answer["version"],
-            seed,
-            first,
-            last - first,
-            view_distance,
-            path,
-            seconds,
-        )
-        command = [sys.executable, "-m", "autobench.bot.worker", json.dumps(asdict(share))]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8")
-        readers.append(threading.Thread(target=record, args=(process, events_path, placed)))
-        readers[-1].start()
-        processes.append(process)
-    for process, reader in zip(processes, readers, strict=True):
-        reader.join()
-        if code := process.wait():
-            raise RuntimeError(f"bot worker exited with {code}")
-    return events
+    codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
+    with events.open("w", encoding="utf-8") as out:
+        setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out), spawned)
+        asyncio.run(fly_all(setup, players, path, seconds))
 
 
-def summary(events: list[Path]) -> dict[str, Any]:
-    """Joins, losses, ready views and bot CPU per bot-second over the fleet's events."""
-    lines = [json.loads(line) for path in events for line in path.read_text(encoding="utf-8").splitlines()]
-    workers = [line for line in lines if line["event"] == "worker"]
-    bot_seconds = sum(line["bots"] * line["seconds"] for line in workers)
-    return {
-        "joined": sum(line["event"] == "joined" for line in lines),
+def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
+    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run."""
+    lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
+    health = [line for line in lines if line["event"] == "health"]
+    stats = [line for line in lines if line["event"] == "stats"]
+    result = {
+        "placed": sum(line["event"] == "flight" for line in lines),
         "lost": Counter(f"{line['cause']}@{line['stage']}" for line in lines if line["event"] == "lost"),
         "ready": len({line["bot"] for line in lines if line["event"] == "view"}),
-        "cpu_ms_per_bot_s": 1000 * sum(line["cpu_s"] for line in workers) / bot_seconds if bot_seconds else None,
-        "lag_max_ms": max((line["lag_max_ms"] for line in workers), default=None),
+        "corrections": sum(line.get("corrections", 0) for line in stats),
+        "resets": sum(line.get("resets", 0) for line in stats),
+        "share_max": max(line["share"] for line in health),
+        "lag_p99_ms_max": max(line["lag_p99_ms"] for line in health),
     }
+    broken = []
+    if result["placed"] < players:
+        broken.append(f"{players - result['placed']} of {players} bots unplaced")
+    if result["lost"]:
+        broken.append(f"bots lost: {dict(result['lost'])}")
+    if result["share_max"] > limits.bot_cpu_share:
+        broken.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
+    if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:
+        broken.append(f"loop lag p99 {result['lag_p99_ms_max']:.0f} ms over {limits.loop_lag_p99_ms}")
+    return result, broken

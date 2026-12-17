@@ -33,7 +33,7 @@ jobs:
         with:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
-      - run: uv run autobench idle endstone-vs-bds --machine github-linux
+      - run: uv run autobench idle endstone-vs-bds
       - run: uv run autobench fly endstone-vs-bds movement --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -42,4 +42,4 @@ jobs:
           path: |
             autobench.lock
             runs/*/*/server.log
-            runs/*/*/bots-*.jsonl
+            runs/*/*/bots.jsonl

@@ -14,7 +14,7 @@ import psutil
 
 from autobench import metrics
 from autobench.bot import fleet
-from autobench.model import Arm, Experiment, Machine, Scenario, Server, load_all
+from autobench.model import Arm, Experiment, Machine, Scenario, Server, Until, load_all
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.sampler import Sample, Thread, named, sample, threads
 from autobench.servers import PLATFORM, READY_LINE, READY_TIMEOUT, Console, download_name, install
@@ -57,15 +57,11 @@ def start(console: Console) -> int:
 
 def run_arms[T](
     experiment: Experiment,
-    machine: Machine,
     servers: Mapping[str, Server],
     parameters: Mapping[str, Any],
     run: Callable[[Server, Path, Console], T],
 ) -> list[tuple[Arm, Path, T]]:
     """Install each arm's server, start it, `run` it and stop it, in turn; returns each arm's directory and result."""
-    server_cpus = list(range(machine.server_cpus))
-    bot_cpus = list(range(machine.server_cpus, machine.server_cpus + machine.bot_cpus))
-    psutil.Process().cpu_affinity(bot_cpus)
     packages = read_lock(LOCK_FILE)
     session = RUNS.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results = []
@@ -74,7 +70,7 @@ def run_arms[T](
         directory = session / arm.name
         command = install(arm, server, parameters, packages, CACHE, directory)
         wait_until_free(SERVER_PORT)
-        with Console(command, directory / "server", directory / "server.log", server_cpus) as console:
+        with Console(command, directory / "server", directory / "server.log") as console:
             print(f"{arm.name}: first tick {start(console)} ms after the ready line")
             results.append((arm, directory, run(server, directory, console)))
             if code := console.stop():
@@ -101,12 +97,12 @@ def hold(server: Server, console: Console, seconds: int) -> tuple[Sample, Sample
     return start, end, {thread: after[thread] - before.get(thread, 0) for thread in after}
 
 
-def hold_idle(experiment: Experiment, machine: Machine, servers: Mapping[str, Server]) -> None:
+def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
     """Hold each arm's server idle for the experiment's first duration and print its tick timing and cost."""
     parameters = first_levels(experiment)
     seconds = int(parameters["duration"])
     for arm, directory, (start, end, spent) in run_arms(
-        experiment, machine, servers, parameters, lambda server, _, console: hold(server, console, seconds)
+        experiment, servers, parameters, lambda server, _, console: hold(server, console, seconds)
     ):
         print(f"{arm.name}: {summary(servers[arm.server], start, end, directory / 'server.log')}")
         busiest = sorted(spent, key=spent.__getitem__, reverse=True)[:THREADS_SHOWN]
@@ -135,23 +131,31 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
     """Fly the scenario's path with the most players and the first other levels on each arm; print the summaries."""
     parameters = first_levels(experiment) | {"players": max(experiment.parameters.players)}
     [path] = [phase.path for phase in scenario.phases if phase.path]
+    [join] = [phase for phase in scenario.phases if phase.until is Until.JOINED]
 
-    def fly(server: Server, directory: Path, console: Console) -> list[Path]:
+    def fly(server: Server, directory: Path, console: Console) -> Path:
         """Fly every player along `path` for the duration, placing each at the path's height."""
-        return fleet.fly(
+        events = directory / "bots.jsonl"
+        fleet.fly(
             f"{LOOPBACK}:{SERVER_PORT}",
             parameters["players"],
-            machine,
             parameters["seed"],
             parameters["view_distance"],
             path,
             parameters["duration"],
-            directory,
+            join.timeout,
+            events,
             lambda bot: console.send(f"execute as b{bot} at @s run tp @s ~ {path.y} ~"),
         )
+        return events
 
-    for arm, _, events in run_arms(experiment, machine, servers, parameters, fly):
-        print(f"{arm.name}: {json.dumps(fleet.summary(events))}")
+    failures = []
+    for arm, _, events in run_arms(experiment, servers, parameters, fly):
+        result, broken = fleet.summary(events, parameters["players"], machine.limits)
+        print(f"{arm.name}: {json.dumps(result)}")
+        failures += [f"{arm.name}: {reason}" for reason in broken]
+    if failures:
+        raise SystemExit("\n".join(failures))
 
 
 def main() -> None:
@@ -161,7 +165,6 @@ def main() -> None:
     resolve.add_argument("experiment")
     idle = commands.add_parser("idle", help="hold the server of each arm of an experiment idle and print its ticks")
     idle.add_argument("experiment")
-    idle.add_argument("--machine", required=True)
     fly_parser = commands.add_parser("fly", help="fly every player of an experiment along a scenario's path")
     fly_parser.add_argument("experiment")
     fly_parser.add_argument("scenario")
@@ -176,8 +179,8 @@ def main() -> None:
     if args.command == "resolve":
         write_lock(lock(experiment, servers), LOCK_FILE)
         return
-    machine = load_all(Machine.load, Path("machines"))[args.machine]
     if args.command == "idle":
-        hold_idle(experiment, machine, servers)
+        hold_idle(experiment, servers)
     else:
+        machine = load_all(Machine.load, Path("machines"))[args.machine]
         fly_arms(experiment, load_all(Scenario.load, Path("scenarios"))[args.scenario], machine, servers)
