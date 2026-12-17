@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import socket
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -21,6 +23,9 @@ LOCK_FILE = Path("autobench.lock")
 CACHE = Path("cache")
 RUNS = Path("runs")
 SERVER_PORT = 19132
+# Sockets the bots leave in TIME_WAIT hold the server port for 60 s on Linux.
+PORT_FREE_TIMEOUT = 120
+PORT_POLL_SECONDS = 1
 THREADS_SHOWN = 5
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
@@ -80,6 +85,24 @@ def hold_idle(experiment: Experiment, servers: Mapping[str, Server]) -> None:
         print(f"{arm.name} threads: " + ", ".join(f"{t.name} {spent[t] * 1000:.0f} ms" for t in busiest))
 
 
+def wait_until_free(port: int) -> None:
+    """Wait until a server can bind `port` over TCP and UDP again."""
+    deadline = time.monotonic() + PORT_FREE_TIMEOUT
+    while not all(bindable(kind, port) for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM)):
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"port {port} still in use after {PORT_FREE_TIMEOUT} s")
+        time.sleep(PORT_POLL_SECONDS)
+
+
+def bindable(kind: socket.SocketKind, port: int) -> bool:
+    with socket.socket(socket.AF_INET, kind) as s:
+        try:
+            s.bind(("", port))
+        except OSError:
+            return False
+    return True
+
+
 def fly(
     server: Server,
     command: Sequence[str],
@@ -89,6 +112,7 @@ def fly(
     machine: Machine,
 ) -> list[Path]:
     """Fly every player along `path` for the duration, placing each at the path's height, then stop the server."""
+    wait_until_free(SERVER_PORT)
     with Console(command, directory / "server", directory / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
         events = fleet.fly(
