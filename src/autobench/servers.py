@@ -181,7 +181,7 @@ class Console:
                 raise TimeoutError(text) from None
             if line is None:
                 raise RuntimeError(f"server exited with {self.process.wait()} before {text!r}")
-            if text in line:
+            if line.rstrip().endswith(text):
                 return
 
     def send(self, command: str) -> None:
