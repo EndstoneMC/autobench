@@ -1,8 +1,10 @@
 """Server kinds: install, configure, launch, console and stop."""
 
 import hashlib
+import os
 import platform
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -12,7 +14,7 @@ import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import tomli_w
 
@@ -129,8 +131,15 @@ def install(
     return command
 
 
+def kill_tree(pid: int) -> None:
+    if PLATFORM is Platform.WINDOWS:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)])
+    else:
+        os.killpg(pid, signal.SIGKILL)
+
+
 class Console:
-    """A running server: its console lines, copied to `log`, and its command input."""
+    """A running server: its console lines, copied to `log`, and its command input; killed on exit if still running."""
 
     def __init__(self, command: Sequence[str], directory: Path, log: Path) -> None:
         self.process = subprocess.Popen(
@@ -139,12 +148,22 @@ class Console:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
             encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
         )
         self.lines: queue.Queue[str | None] = queue.Queue()
         self.reader = threading.Thread(target=self.read, args=(log,))
         self.reader.start()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        if self.process.poll() is None:
+            kill_tree(self.process.pid)
+            self.process.wait()
+        self.reader.join()
 
     def read(self, log: Path) -> None:
         with log.open("w", encoding="utf-8") as f:
@@ -155,10 +174,15 @@ class Console:
 
     def wait_for(self, text: str, timeout: float) -> None:
         deadline = time.monotonic() + timeout
-        while (line := self.lines.get(timeout=max(deadline - time.monotonic(), 0))) is not None:
+        while True:
+            try:
+                line = self.lines.get(timeout=max(deadline - time.monotonic(), 0))
+            except queue.Empty:
+                raise TimeoutError(text) from None
+            if line is None:
+                raise RuntimeError(f"server exited with {self.process.wait()} before {text!r}")
             if text in line:
                 return
-        raise RuntimeError(f"server exited with {self.process.wait()} before {text!r}")
 
     def send(self, command: str) -> None:
         self.process.stdin.write(command + "\n")
@@ -167,13 +191,11 @@ class Console:
     def stop(self) -> int:
         """Stop the server by its `stop` command; returns its exit code."""
         self.send("stop")
-        code = self.process.wait(STOP_TIMEOUT)
-        self.reader.join()
-        return code
+        return self.process.wait(STOP_TIMEOUT)
 
 
 def boot(command: Sequence[str], directory: Path) -> int:
     """Launch a server, wait until it accepts players and stop it; returns its exit code."""
-    console = Console(command, directory / "server", directory / "server.log")
-    console.wait_for(READY_LINE, READY_TIMEOUT)
-    return console.stop()
+    with Console(command, directory / "server", directory / "server.log") as console:
+        console.wait_for(READY_LINE, READY_TIMEOUT)
+        return console.stop()
