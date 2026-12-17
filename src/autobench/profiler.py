@@ -26,8 +26,8 @@ STACK_BYTES = 16384
 # The ring buffer that loses no sample, within the memory an unprivileged perf may lock by default.
 BUFFER = "1M"
 TRUSTED_UNWOUND = 0.9
-# The longest perf's start, the bots' stop after the window and the processing of a profile take on ci.
-PROFILE_SECONDS = 120
+# Ten times what perf's start, the bots' stop after the window and the processing of a profile took on ci: 2 s.
+PROFILE_SECONDS = 20
 MS_PER_S = 1000
 
 RECORD_MMAP2 = 10
