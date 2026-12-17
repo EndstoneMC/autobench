@@ -9,9 +9,10 @@ from pathlib import Path
 
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.runner import Session
+from autobench.runner import WORK, Session
 from autobench.servers import download_name
 from autobench.status import Status
+from autobench.world import build, plan
 
 LOCK_FILE = Path("autobench.lock")
 # Faults of the code under test; an invalid run is reported but says nothing about the code.
@@ -39,24 +40,36 @@ def command() -> None:
     run.add_argument("experiment")
     run.add_argument("--machine", required=True)
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
+    world = commands.add_parser("world", help="the cache key of an experiment's pregenerated world, if it has one")
+    world.add_argument("experiment")
     args = parser.parse_args()
     if args.command == "downloads":
         print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.url and p.url.endswith(".zip")})))
         return
     experiment = load_all(Experiment.load, EXPERIMENTS)[args.experiment]
     servers = load_all(Server.load, SERVERS)
-    machine = load_all(Machine.load, MACHINES)[args.machine]
     if args.command == "resolve":
+        machine = load_all(Machine.load, MACHINES)[args.machine]
         if (most := max(experiment.parameters.players)) > machine.max_players:
             raise ValueError(f"{most} players is over {machine.name}'s max-players {machine.max_players}")
         write_lock(lock(experiment, servers), LOCK_FILE)
         return
-    scenarios = load_all(Scenario.load, SCENARIOS)
+    known = load_all(Scenario.load, SCENARIOS)
+    scenarios = [known[name] for name in experiment.scenarios]
     packages = read_lock(LOCK_FILE)
     parameters = {name: levels[0] for name, levels in asdict(experiment.parameters).items()}
     parameters["players"] = max(experiment.parameters.players)
+    pregen = [scenario for scenario in scenarios if scenario.pregen]
+    pregenerated = plan(experiment, pregen, packages, parameters) if pregen else None
+    if args.command == "world":
+        print(pregenerated.key if pregenerated else "")
+        return
+    machine = load_all(Machine.load, MACHINES)[args.machine]
+    if pregenerated and not pregenerated.directory.exists():
+        build(pregenerated, servers, parameters, WORK.absolute() / f"pregen-{pregenerated.key}")
     statuses = Counter[Status]()
-    for name in experiment.scenarios:
-        statuses += Session(experiment, scenarios[name], machine, servers, packages, parameters).run()
+    for scenario in scenarios:
+        world = pregenerated if scenario.pregen else None
+        statuses += Session(experiment, scenario, machine, servers, packages, parameters, world).run()
     if red := sum(statuses[status] for status in RED):
         raise SystemExit(f"{red} runs failed or crashed")

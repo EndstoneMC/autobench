@@ -1,5 +1,6 @@
 """The versions an experiment runs, locked in `autobench.lock`."""
 
+import hashlib
 import importlib.metadata
 import json
 import re
@@ -116,6 +117,17 @@ def installed(name: str) -> Package:
     distribution = importlib.metadata.distribution(name)
     origin = json.loads(distribution.read_text("direct_url.json") or "{}")
     return Package(name, distribution.version, origin.get("url"), origin.get("vcs_info", {}).get("commit_id"))
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def tree_digest(directory: Path) -> str:
+    """The sha256 of `sha256sum`'s listing of every file under `directory`, by sorted relative path."""
+    files = sorted(path for path in directory.rglob("*") if path.is_file())
+    listing = "".join(f"{sha256(path)}  {path.relative_to(directory).as_posix()}\n" for path in files)
+    return hashlib.sha256(listing.encode()).hexdigest()
 
 
 def checkout() -> dict[str, Any]:

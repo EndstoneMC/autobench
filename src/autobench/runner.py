@@ -2,7 +2,6 @@
 
 import csv
 import gzip
-import hashlib
 import json
 import os
 import platform
@@ -37,14 +36,14 @@ from autobench.model import (
     Server,
     Until,
 )
-from autobench.resolve import Package, checkout, entry, runtime
+from autobench.resolve import Package, checkout, entry, runtime, sha256, tree_digest
 from autobench.sampler import MS_PER_S, Sample, Sampler, named
-from autobench.servers import PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
+from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
 from autobench.status import Faults, Status, judge
+from autobench.world import World, terrain
 
 RESULTS = Path("results")
 WORK = Path("work")
-CACHE = Path("cache")
 SCHEMA = 1
 SERVER_PORT = 19132
 LOOPBACK = "127.0.0.1"
@@ -133,19 +132,8 @@ def write_csv(path: Path, header: Sequence[str], rows: Iterable[Sequence[Any]]) 
         writer.writerows(rows)
 
 
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def digest(directory: Path, name: str) -> dict[str, str]:
     return {"name": name, "sha256": sha256(directory / f"{name}.toml")}
-
-
-def tree_digest(directory: Path) -> str:
-    """The sha256 of `sha256sum`'s listing of every file under `directory`, by sorted relative path."""
-    files = sorted(path for path in directory.rglob("*") if path.is_file())
-    listing = "".join(f"{sha256(path)}  {path.relative_to(directory).as_posix()}\n" for path in files)
-    return hashlib.sha256(listing.encode()).hexdigest()
 
 
 def lineage(server: Server, servers: Mapping[str, Server]) -> list[str]:
@@ -161,6 +149,7 @@ class Session:
     servers: Mapping[str, Server]
     lock: Sequence[Package]
     parameters: Mapping[str, Any]
+    world: World | None
 
     def provenance(self) -> dict[str, Any]:
         """The config, server and pack files by their hashes, the host, and the versions of everything that runs."""
@@ -183,7 +172,8 @@ class Session:
         directory.mkdir()
         server = self.servers[run.arm.server]
         events = directory / "bots.jsonl.gz"
-        command = install(run.arm, server, self.parameters, self.lock, CACHE, work)
+        pregen = self.world.directory / "world" if self.world else None
+        command = install(run.arm, server, self.parameters, self.lock, CACHE, work, pregen)
         poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         faults: Faults = defaultdict(list)
         samples: list[Sample] = []
@@ -191,6 +181,8 @@ class Session:
         with Console(command, work / "server", log) as console:
             try:
                 start(console)
+                if self.world and (read := terrain(console, self.world)) != (built := self.world.built()["digest"]):
+                    faults[Status.INVALID].append(f"terrain digest {read}, built {built}")
                 root = psutil.Process(console.process.pid)
                 with Sampler(root, named(root, server.tick_thread), samples):
                     measured, begin, end = window(self.scenario.phases, *act(self.scenario, self.parameters, events))

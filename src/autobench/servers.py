@@ -25,6 +25,7 @@ BDS_EXECUTABLE = "bedrock_server"
 # The BDS download host refuses urllib's own User-Agent.
 USER_AGENT = "autobench"
 PACK = Path("pack/autobench")
+CACHE = Path("cache")
 READY_LINE = "Server started."
 READY_TIMEOUT = 300
 STOP_TIMEOUT = 60
@@ -113,12 +114,17 @@ def configure(server: Server, parameters: Mapping[str, Any], directory: Path) ->
         WRITERS[path.suffix](path, values)
 
 
+def level(directory: Path) -> Path:
+    """The world directory of the server in `directory`."""
+    return directory / "worlds" / read_properties(directory / "server.properties")["level-name"]
+
+
 def install_pack(pack: Path, directory: Path) -> None:
-    """Load the behaviour pack into the world the server creates in `directory`."""
+    """Load the behaviour pack into the world the server in `directory` opens."""
     header = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))["header"]
     shutil.copytree(pack, directory / "behavior_packs" / pack.name)
-    world = directory / "worlds" / read_properties(directory / "server.properties")["level-name"]
-    world.mkdir(parents=True)
+    world = level(directory)
+    world.mkdir(parents=True, exist_ok=True)
     packs = [{"pack_id": header["uuid"], "version": header["version"]}]
     (world / "world_behavior_packs.json").write_text(json.dumps(packs), encoding="utf-8")
 
@@ -149,12 +155,20 @@ KINDS: dict[str, Callable[[Arm, Sequence[Package], Path, Path], list[str]]] = {
 
 
 def install(
-    arm: Arm, server: Server, parameters: Mapping[str, Any], lock: Sequence[Package], cache: Path, directory: Path
+    arm: Arm,
+    server: Server,
+    parameters: Mapping[str, Any],
+    lock: Sequence[Package],
+    cache: Path,
+    directory: Path,
+    world: Path | None = None,
 ) -> list[str]:
-    """Install and configure an arm's server in a fresh `directory`; returns its launch command."""
+    """Install and configure an arm's server in a fresh `directory` on a copy of `world`; returns its command."""
     directory.mkdir(parents=True)
     command = KINDS[server.name](arm, lock, cache, directory)
     configure(server, parameters, directory / "server")
+    if world:
+        shutil.copytree(world, level(directory / "server"))
     install_pack(PACK, directory / "server")
     return command
 

@@ -2,7 +2,7 @@
   "format_version": 2,
   "header": {
     "name": "autobench",
-    "description": "Tick timing and player positions for autobench",
+    "description": "Tick timing, fixtures and the pregenerated world for autobench",
     "uuid": "cb572e76-148f-446c-994c-14ad1d15c119",
     "version": [1, 0, 0],
     "min_engine_version": [1, 21, 0]
@@ -16,5 +16,5 @@
       "version": [1, 0, 0]
     }
   ],
-  "dependencies": [{ "module_name": "@minecraft/server", "version": "2.0.0" }]
+  "dependencies": [{ "module_name": "@minecraft/server", "version": "2.12.0" }]
 }

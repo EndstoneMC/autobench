@@ -34,6 +34,12 @@ jobs:
         with:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
+      - id: world
+        run: echo "key=$(uv run autobench world endstone-vs-bds)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: worlds/${{ steps.world.outputs.key }}
+          key: world-${{ steps.world.outputs.key }}
       - run: uv run autobench run endstone-vs-bds --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2

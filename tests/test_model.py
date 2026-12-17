@@ -24,8 +24,9 @@ def test_experiment_reads_kebab_keys_arms_and_typed_parameters() -> None:
     experiment = Experiment.load(ROOT / "experiments" / "endstone-vs-bds.toml")
     assert experiment.arms[0] == Arm("bds", "bds", pinned_by="endstone")
     assert experiment.parameters.layout == (Layout.CLUSTER,)
-    join = Scenario.load(ROOT / "scenarios" / "join.toml")
+    join = Scenario.load(ROOT / "scenarios" / "join-pregen.toml")
     assert join.phases[0].until is Until.VIEWS_READY
+    assert join.pregen
     assert join.path is None
 
 

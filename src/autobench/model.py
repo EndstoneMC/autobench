@@ -70,7 +70,10 @@ class Phase:
 
 @dataclass(frozen=True)
 class Scenario:
-    """What the players do: how they join, the path they fly and the phases measured."""
+    """What the players do: how they join, the path they fly and the phases measured.
+
+    `pregen` runs on the experiment's pregenerated world.
+    """
 
     name: str
     question: str
@@ -78,6 +81,7 @@ class Scenario:
     phases: tuple[Phase, ...]
     join: Join | None = None
     path: FlightPath | None = None
+    pregen: bool = False
 
     @classmethod
     def load(cls, path: Path) -> Self:
