@@ -164,7 +164,7 @@ class Bot:
                     self.tasks.create_task(self.receive())
                 self.closed(None)
         except* TimeoutError:
-            if self.stage is not Stage.PLACE:
+            if not (self.stage is Stage.PLACE and self.deadline.expired()):
                 self.lose("timeout")
         except* nethernet.ConnectionFailed as failed:
             self.lose("connect", failed.exceptions[0].error)
