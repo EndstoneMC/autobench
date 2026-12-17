@@ -14,7 +14,6 @@ from platform import python_version
 from typing import Any
 
 import tomli_w
-from packaging.tags import sys_tags
 from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
@@ -67,9 +66,8 @@ def pypi(name: str, project: str) -> Package:
 
 
 def wheel(name: str, directory: str) -> Package:
-    """The wheel in `directory` that this Python installs."""
-    supported = set(sys_tags())
-    [path] = [path for path in Path(directory).glob("*.whl") if parse_wheel_filename(path.name)[3] & supported]
+    """The one wheel in `directory`."""
+    [path] = Path(directory).glob("*.whl")
     return Package(name, str(parse_wheel_filename(path.name)[1]), path.as_posix(), hashes={"sha256": sha256(path)})
 
 

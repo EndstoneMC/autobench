@@ -3,7 +3,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from packaging.tags import sys_tags
 
 from autobench import resolve
 from autobench.model import Experiment, Server, load_all
@@ -45,11 +44,9 @@ def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pyte
     assert [p.name for p in resolve.lock(experiment, servers)].count("bds") == 1
 
 
-def test_a_wheel_source_locks_the_wheel_this_python_installs(tmp_path: Path) -> None:
-    tags = next(iter(sys_tags()))
-    installs = tmp_path / f"endstone-0.12.0.dev3-{tags.interpreter}-{tags.abi}-{tags.platform}.whl"
+def test_a_wheel_source_locks_its_wheel(tmp_path: Path) -> None:
+    installs = tmp_path / "endstone-0.12.0.dev3-cp313-cp313-manylinux_2_31_x86_64.whl"
     installs.write_bytes(b"wheel")
-    (tmp_path / "endstone-0.12.0.dev3-cp27-cp27m-win32.whl").write_bytes(b"other")
     [package] = resolve.resolve("head", f"wheel:{tmp_path}")
     assert package == Package("head", "0.12.0.dev3", installs.as_posix(), hashes={"sha256": sha256(installs)})
     assert resolve.requirement(package) == installs.as_posix()
