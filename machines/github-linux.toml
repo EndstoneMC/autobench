@@ -16,10 +16,9 @@ join = 71
 join-pregen = 72
 mobs = 150
 
-# The sd of per-block log ratios of two bds arms, by scenario and metric: the within-session sd of bds runs in the
-# six ci sessions before any A/A, times the square root of 2.
+# The sd of per-block log ratios of two bds arms, by scenario and metric: the largest of one A/A session on this cpu.
 [pilot.movement]
-"hold.cost.process" = 0.041
+"hold.cost.process" = 0.066
 
 [pilot.join-pregen]
-"load.view-ready.p50" = 0.028
+"load.view-ready.p50" = 0.039

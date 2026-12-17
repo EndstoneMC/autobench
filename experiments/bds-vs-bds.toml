@@ -1,6 +1,6 @@
 question = "Does the harness read two identical BDS arms as equal within 10 %?"
 scenarios = ["movement", "join-pregen"]
-repeats = 6
+repeats = 9
 baseline = "bds-a"
 gates = [
   { scenario = "movement", metric = "hold.cost.process", arm = "bds-b", at-least = 0.9, at-most = 1.1 },

@@ -52,7 +52,7 @@ def test_server_inherits_its_base_file_by_file() -> None:
         ('scenario = "movement"', 'scenario = "idle"'),
         ('metric = "hold.cost.process"', 'metric = "hold.costs"'),
         ('arm = "bds-b"', 'arm = "bds-a"'),
-        ("repeats = 6", "repeats = 1"),
+        ("repeats = 9", "repeats = 1"),
     ],
 )
 def test_an_experiment_must_gate_its_own_arms_scenarios_and_metrics(tmp_path: Path, old: str, new: str) -> None:
