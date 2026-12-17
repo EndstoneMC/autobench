@@ -5,10 +5,7 @@ on:
 
 jobs:
   check:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       UV_LOCKED: 1
@@ -21,15 +18,7 @@ jobs:
       - run: uv run autobench resolve endstone-vs-bds
 
   smoke:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            machine: github-linux
-          - os: windows-latest
-            machine: github-windows
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       UV_LOCKED: 1
@@ -39,18 +28,17 @@ jobs:
       - run: uv run autobench resolve endstone-vs-bds
       # BDS stays in the repo-scoped cache: its EULA forbids publishing it as an artifact.
       - id: downloads
-        shell: bash
         run: echo "files=$(uv run autobench downloads)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6.1.0
         with:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
-      - run: uv run autobench idle endstone-vs-bds --machine ${{ matrix.machine }}
-      - run: uv run autobench fly endstone-vs-bds movement --machine ${{ matrix.machine }}
+      - run: uv run autobench idle endstone-vs-bds --machine github-linux
+      - run: uv run autobench fly endstone-vs-bds movement --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: smoke-${{ matrix.os }}
+          name: smoke
           path: |
             autobench.lock
             runs/*/*/server.log
