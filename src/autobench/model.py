@@ -126,7 +126,8 @@ class Parameters:
     seed: tuple[int, ...]
 
 
-PARAMETERS = {parameter.name for parameter in fields(Parameters)}
+# A server file maps these to its own keys; `port` and `port_v6` are a run's own server port.
+PARAMETERS = {parameter.name for parameter in fields(Parameters)} | {"port", "port_v6"}
 
 
 @dataclass(frozen=True)

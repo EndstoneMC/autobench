@@ -65,8 +65,8 @@ def machine(job_limit: float) -> Machine:
     return Machine("m", "EPYC", 20, Limits(0.7, 20), job_limit, {"idle": 70, "movement": 100}, pilot)
 
 
-def test_a_run_at_its_timeouts_waits_out_the_port_the_start_and_the_join_spacing() -> None:
-    start, end = 120 + 300 + 15, 15 + 60
+def test_a_run_at_its_timeouts_waits_out_the_start_and_the_join_spacing() -> None:
+    start, end = 300 + 15, 15 + 60
     assert timeouts_seconds(IDLE, PARAMETERS) == start + 60 + end
     assert timeouts_seconds(MOVEMENT, PARAMETERS) == start + 30 + 19 + 60 + 120 + 60 + end
 

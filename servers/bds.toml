@@ -5,6 +5,8 @@ tick-thread = "MC_SERVER"
 players = "max-players"
 view-distance = "view-distance"
 seed = "level-seed"
+port = "server-port"
+port-v6 = "server-portv6"
 
 [config."server.properties"]
 gamemode = "creative"

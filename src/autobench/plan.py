@@ -9,7 +9,7 @@ from scipy import stats
 
 from autobench.bot.fleet import PING_TIMEOUT
 from autobench.model import Experiment, Gate, Machine, Scenario
-from autobench.runner import PORT_FREE_TIMEOUT, PROBE_TIMEOUT
+from autobench.runner import PROBE_TIMEOUT
 from autobench.servers import READY_TIMEOUT, STOP_TIMEOUT
 
 LEVEL = 0.95
@@ -36,7 +36,7 @@ def repeats(gate: Gate, sd: float, gates: int) -> int:
 
 def timeouts_seconds(scenario: Scenario, parameters: Mapping[str, Any]) -> float:
     """The longest a run of the scenario can take with every wait at its timeout."""
-    seconds = PORT_FREE_TIMEOUT + READY_TIMEOUT + PROBE_TIMEOUT + scenario.held(parameters["duration"])
+    seconds = READY_TIMEOUT + PROBE_TIMEOUT + scenario.held(parameters["duration"])
     seconds += PROBE_TIMEOUT + STOP_TIMEOUT
     if join := scenario.join:
         spacing = (parameters["players"] - 1) / join.rate if join.rate else 0

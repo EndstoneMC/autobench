@@ -6,6 +6,7 @@ import os
 import queue
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -156,6 +157,13 @@ KINDS: dict[str, Callable[[Arm, Sequence[Package], Path, Path], list[str]]] = {
 }
 
 
+def free_port() -> int:
+    """A port the OS hands out, held by no socket, TIME_WAIT ones included."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("", 0))
+        return s.getsockname()[1]
+
+
 def install(
     arm: Arm,
     server: Server,
@@ -163,12 +171,14 @@ def install(
     lock: Sequence[Package],
     cache: Path,
     directory: Path,
+    port: int,
     world: Path | None = None,
 ) -> list[str]:
-    """Install and configure an arm's server in a fresh `directory` on a copy of `world`; returns its command."""
+    """Install and configure an arm's server in a fresh `directory` on `port` and a copy of `world`; returns its
+    command."""
     directory.mkdir(parents=True)
     command = KINDS[server.name](arm, lock, cache, directory)
-    configure(server, parameters, directory / "server")
+    configure(server, {**parameters, "port": port, "port_v6": port}, directory / "server")
     if world:
         shutil.copytree(world, level(directory / "server"))
     install_pack(PACK, directory / "server")

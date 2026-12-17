@@ -8,7 +8,6 @@ import platform
 import random
 import re
 import shutil
-import socket
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -38,17 +37,14 @@ from autobench.model import (
 )
 from autobench.resolve import Package, checkout, entry, runtime, sha256, tree_digest
 from autobench.sampler import MS_PER_S, Sample, Sampler, named
-from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
+from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, free_port, install
 from autobench.status import SERVER_FAULTS, Faults, Status, judge
 from autobench.world import World
 
 RESULTS = Path("results")
 WORK = Path("work")
 SCHEMA = 1
-SERVER_PORT = 19132
 LOOPBACK = "127.0.0.1"
-# Sockets the bots leave in TIME_WAIT hold the server port for 60 s on Linux.
-PORT_FREE_TIMEOUT = 120
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
 TPS_PERCENTILE = 5
@@ -71,15 +67,6 @@ def schedule(arms: Sequence[Arm], blocks: int, seed: int) -> list[Run]:
     return [Run(f"{index:02}-{arm.name}", arm, block) for index, (block, arm) in enumerate(order)]
 
 
-def bindable(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind(("", port))
-        except OSError:
-            return False
-    return True
-
-
 def start(console: Console) -> None:
     """Wait for the server's ready line, then its first probed tick."""
     console.wait_for(READY_LINE, READY_TIMEOUT)
@@ -87,6 +74,7 @@ def start(console: Console) -> None:
 
 
 def act(
+    target: str,
     scenario: Scenario,
     parameters: Mapping[str, Any],
     events: Path,
@@ -97,7 +85,7 @@ def act(
     start = mark()
     seconds = scenario.held(parameters["duration"])
     if scenario.join:
-        ready, end = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events, mark, surface)
+        ready, end = fleet.fly(target, parameters, scenario, seconds, events, mark, surface)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: end}
     time.sleep(seconds)
     return start, {Until.DURATION: mark()}
@@ -189,8 +177,9 @@ class Session:
         if self.world and (files := tree_digest(self.world.files)) != (built := self.world.sha256):
             faults[Status.INVALID].append(f"pregenerated world files {files}, built {built}")
         surface = self.world.surface() if self.world else {}
-        command = install(run.arm, server, self.parameters, self.lock, CACHE, work, self.world and self.world.level)
-        poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
+        port = free_port()
+        world = self.world and self.world.level
+        command = install(run.arm, server, self.parameters, self.lock, CACHE, work, port, world)
         samples: list[Sample] = []
         log = directory / "server.log"
         with Console(command, work / "server", log) as console:
@@ -205,7 +194,7 @@ class Session:
                         cpu[ms] = time.process_time()
                         return ms
 
-                    ends = act(self.scenario, self.parameters, events, mark, surface)
+                    ends = act(f"{LOOPBACK}:{port}", self.scenario, self.parameters, events, mark, surface)
                 samples.sort()
                 measured, begin, end = window(self.scenario.phases, *ends)
                 console.wait(
@@ -236,7 +225,7 @@ class Session:
                     summaries["phases"][measured]["view-ready"] = fleet.view_ready(events, span[0])
         record = {
             **header,
-            "run": {"id": run.id, "block": run.block},
+            "run": {"id": run.id, "block": run.block, "port": port},
             "arm": asdict(run.arm),
             "parameters": self.parameters,
             "seconds": time.monotonic() - began,

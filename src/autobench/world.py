@@ -13,7 +13,7 @@ from typing import Any
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.model import SERVERS, Arm, Experiment, Scenario, Server, merge
 from autobench.resolve import VANILLA, Package, sha256, tree_digest
-from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, install, level, locked
+from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, free_port, install, level, locked
 
 WORLDS = Path("worlds")
 PREGEN_EVENT = "autobench:pregen"
@@ -95,7 +95,7 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
     for stale in (work, partial):
         shutil.rmtree(stale, ignore_errors=True)
     server = replace(servers[VANILLA], config=merge(servers[VANILLA].config, ONE_AREA))
-    command = install(Arm(world.build.name, VANILLA), server, parameters, [world.build], CACHE, work)
+    command = install(Arm(world.build.name, VANILLA), server, parameters, [world.build], CACHE, work, free_port())
     with Console(command, work / "server", work / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
         console.send(f"scriptevent {PREGEN_EVENT} {json.dumps({'radius': world.radius})}")
