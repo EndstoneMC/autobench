@@ -30,6 +30,8 @@ PORT_POLL_SECONDS = 1
 THREADS_SHOWN = 5
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
+# Blocks from the path's height within which a player counts as placed on it.
+PATH_BAND = 1
 
 
 def summary(server: Server, start: Sample, end: Sample, log: Path) -> str:
@@ -136,13 +138,17 @@ def fly_arms(experiment: Experiment, scenario: Scenario, machine: Machine, serve
     def fly(server: Server, directory: Path, console: Console) -> Path:
         """Fly every player along `path` for the duration, placing each at the path's height."""
         events = directory / "bots.jsonl"
-        placed: set[str] = set()
+        lift = f"execute as @a at @s unless entity @s[y={path.y - PATH_BAND},dy={2 * PATH_BAND}] run tp @s ~ {path.y} ~"
+        below = False
 
         def place(line: str) -> None:
-            """Lift each player to the path once the probe sees it in the world, where a command can reach it."""
-            if (name := metrics.player(line)) and name not in placed:
-                placed.add(name)
-                console.send(f"execute as {name} at @s run tp @s ~ {path.y} ~")
+            """Once a probe second shows a player off the path's height, lift every such player in one command."""
+            nonlocal below
+            if seen := metrics.position(line):
+                below |= abs(seen.y - path.y) > PATH_BAND
+            elif below and metrics.ticks([line]):
+                console.send(lift)
+                below = False
 
         console.watch = place
         fleet.fly(
