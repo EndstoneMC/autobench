@@ -9,7 +9,7 @@ description = "Relative performance benchmark of Minecraft Bedrock servers"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["packaging>=25", "tomli-w>=1.2"]
 
 [project.scripts]
 autobench = "autobench.cli:main"
