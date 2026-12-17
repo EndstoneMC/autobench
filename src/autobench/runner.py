@@ -154,7 +154,7 @@ class Session:
     world: World | None
 
     def provenance(self) -> dict[str, Any]:
-        """The config, server and pack files by their hashes, the host, and the versions of everything that runs."""
+        """The config, server, pack and world files by their hashes, the host, and the versions of all that runs."""
         cpu = re.search(r"^model name\s*: (.*)$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)[1]
         servers = {name for arm in self.experiment.arms for name in lineage(self.servers[arm.server], self.servers)}
         return {
@@ -164,6 +164,7 @@ class Session:
             | {"cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release()},
             "servers": [digest(SERVERS, name) for name in sorted(servers)],
             "pack": {"name": PACK.name, "sha256": tree_digest(PACK)},
+            "world": self.world and {"key": self.world.key, "sha256": self.world.sha256},
             "autobench": checkout(),
             "lock": list(map(entry, self.lock)),
             "runtime": list(map(entry, runtime())),
