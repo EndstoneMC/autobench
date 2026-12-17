@@ -1,6 +1,11 @@
+import dataclasses
 import tomllib
 from pathlib import Path
 
+import pytest
+
+from autobench import resolve
+from autobench.model import Experiment, Server, load_all
 from autobench.resolve import LOCK_HEADER, Package, build_of, read_lock, write_lock
 
 LINUX = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.71.1.zip"
@@ -26,3 +31,14 @@ def test_lock_reads_back_what_it_wrote(tmp_path: Path) -> None:
     packages = [Package("bds", "1.26.71.1", LINUX, hashes={"sha256": "ab"}), Package("x")]
     write_lock(packages, path)
     assert read_lock(path) == packages
+
+
+def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(resolve, "resolve", lambda name, spec: [Package(name, "1")])
+    monkeypatch.setitem(resolve.HOSTED_BDS, "endstone", lambda name, version: Package(name, "2"))
+    root = Path(__file__).parent.parent
+    experiment = Experiment.load(root / "experiments" / "endstone-vs-bds.toml")
+    servers = load_all(Server.load, root / "servers")
+    alone = dataclasses.replace(experiment, arms=tuple(arm for arm in experiment.arms if arm.name == "endstone"))
+    assert [p.name for p in resolve.lock(alone, servers)] == ["endstone", "endstone-bds", "bds"]
+    assert [p.name for p in resolve.lock(experiment, servers)].count("bds") == 1

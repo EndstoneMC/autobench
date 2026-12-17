@@ -11,11 +11,10 @@ from typing import Any
 
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.model import SERVERS, Arm, Experiment, Scenario, Server
-from autobench.resolve import Package, sha256, tree_digest
+from autobench.resolve import VANILLA, Package, sha256, tree_digest
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, install, level, locked
 
 WORLDS = Path("worlds")
-VANILLA = "bds"
 PREGEN_EVENT = "autobench:pregen"
 MARGIN_CHUNKS = 1
 PREGEN_LINE = "autobench pregen "

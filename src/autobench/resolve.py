@@ -73,6 +73,7 @@ def endstone_bds(name: str, endstone: str) -> Package:
     return Package(name, build_of(binary["url"]), binary["url"], hashes={"sha256": binary["sha256"]})
 
 
+VANILLA = "bds"
 HOSTED_BDS: dict[str, Callable[[str, str], Package]] = {"endstone": endstone_bds}
 
 
@@ -101,7 +102,8 @@ def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
 
 
 def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]:
-    """Each source resolved once; a pinned arm takes the BDS build its pinning server's arm hosts."""
+    """Each source resolved once; a pinned arm takes the BDS build its pinning server's arm hosts; and vanilla BDS
+    for the pregenerated world, the latest when no arm locks it."""
     hosting = [arm for arm in experiment.arms if arm.pinned_by is None]
     packages = [package for arm in hosting for package in resolve_arm(arm, servers)]
     for arm in experiment.arms:
@@ -109,6 +111,8 @@ def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]
             [pinning] = [host for host in hosting if host.server == arm.pinned_by]
             hosted = hosted_bds(pinning.name)
             packages += [replace(package, name=arm.name) for package in packages if package.name == hosted]
+    if all(package.name != VANILLA for package in packages):
+        packages += resolve(VANILLA, servers[VANILLA].source)
     return packages
 
 
