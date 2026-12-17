@@ -40,7 +40,7 @@ from autobench.resolve import Package, checkout, entry, runtime, sha256, tree_di
 from autobench.sampler import MS_PER_S, Sample, Sampler, named
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
 from autobench.status import Faults, Status, judge
-from autobench.world import World, terrain
+from autobench.world import World
 
 RESULTS = Path("results")
 WORK = Path("work")
@@ -182,18 +182,17 @@ class Session:
         directory.mkdir()
         server = self.servers[run.arm.server]
         events = directory / "bots.jsonl.gz"
-        pregen = self.world.directory / "world" if self.world else None
-        command = install(run.arm, server, self.parameters, self.lock, CACHE, work, pregen)
-        poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         faults: Faults = defaultdict(list)
+        if self.world and (files := tree_digest(self.world.level)) != (built := self.world.built()["sha256"]):
+            faults[Status.INVALID].append(f"pregenerated world files {files}, built {built}")
+        command = install(run.arm, server, self.parameters, self.lock, CACHE, work, self.world and self.world.level)
+        poll(f"free port {SERVER_PORT}", lambda: bindable(SERVER_PORT), PORT_FREE_TIMEOUT)
         samples: list[Sample] = []
         summaries: dict[str, Any] = {}
         log = directory / "server.log"
         with Console(command, work / "server", log) as console:
             try:
                 start(console)
-                if self.world and (read := terrain(console, self.world)) != (built := self.world.built()["digest"]):
-                    faults[Status.INVALID].append(f"terrain digest {read}, built {built}")
                 for rule, value in self.scenario.gamerules.items():
                     console.send(f"gamerule {rule} {str(value).lower()}")
                 root = psutil.Process(console.process.pid)

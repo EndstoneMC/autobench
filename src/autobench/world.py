@@ -1,10 +1,8 @@
-"""The pregenerated world: its chunk set, cache key, build by the pack and terrain digest."""
+"""The pregenerated world: its chunk set, cache key and build by the pack."""
 
 import hashlib
 import json
 import math
-import random
-import re
 import shutil
 import time
 from collections.abc import Mapping, Sequence
@@ -19,12 +17,9 @@ from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, i
 
 WORLDS = Path("worlds")
 VANILLA = "bds"
-DIGEST_SAMPLES = 16
-DIGEST = re.compile(r"autobench digest ((?:[0-9a-f]{8} ?)+)$")
-DIGEST_EVENT = "autobench:digest"
 PREGEN_EVENT = "autobench:pregen"
-# Reading the samples takes a few seconds; generating a world of a few hundred chunks takes about a minute.
-DIGEST_TIMEOUT = 60
+PREGEN_LINE = "autobench pregen done"
+# Generating a few hundred chunks takes seconds.
 PREGEN_TIMEOUT = 1800
 
 
@@ -51,31 +46,23 @@ class World:
         return WORLDS / self.key
 
     @property
-    def samples(self) -> list[ChunkPos]:
-        """The chunks the terrain digest reads, drawn from the set by the seed."""
-        return random.Random(self.seed).sample(self.chunks, DIGEST_SAMPLES)
+    def level(self) -> Path:
+        return self.directory / "world"
 
     def built(self) -> dict[str, Any]:
-        """The build's record: its terrain digest, chunk count and build time."""
+        """The build's record: the sha256 of its files, chunk count and build time."""
         return json.loads((self.directory / "pregen.json").read_text(encoding="utf-8"))
 
 
 def plan(
     experiment: Experiment, scenarios: Sequence[Scenario], lock: Sequence[Package], parameters: Mapping[str, Any]
 ) -> World:
-    """The world that serves the scenarios: each bot's view over its whole loop, at the most players and view."""
+    """The world that serves the scenarios: each bot's view over its whole loop, at the widest view distance."""
     names = {hosted_bds(arm.name) if arm.server in HOSTED_BDS else arm.name for arm in experiment.arms}
     builds = [locked(lock, name) for name in sorted(names)]
     [build] = {build.version: build for build in builds}.values()
     loop = max((math.ceil(2 * s.path.radius / CHUNK_BLOCKS) for s in scenarios if s.path), default=0)
     return World(build, parameters["seed"], max(experiment.parameters.view_distance) + loop)
-
-
-def terrain(console: Console, world: World, event: str = DIGEST_EVENT, timeout: float = DIGEST_TIMEOUT) -> str:
-    """The digest the server's pack reads from the world's sample chunks."""
-    console.send(f"scriptevent {event} {json.dumps({'radius': world.radius, 'samples': world.samples})}")
-    line = console.wait("the terrain digest", lambda line: bool(DIGEST.search(line.rstrip())), timeout)
-    return DIGEST.search(line.rstrip())[1]
 
 
 def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, Any], work: Path) -> None:
@@ -84,12 +71,17 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
     command = install(Arm(world.build.name, VANILLA), servers[VANILLA], parameters, [world.build], CACHE, work)
     with Console(command, work / "server", work / "server.log") as console:
         console.wait_for(READY_LINE, READY_TIMEOUT)
-        digest = terrain(console, world, PREGEN_EVENT, PREGEN_TIMEOUT)
+        console.send(f"scriptevent {PREGEN_EVENT} {json.dumps({'radius': world.radius})}")
+        console.wait_for(PREGEN_LINE, PREGEN_TIMEOUT)
         if code := console.stop():
             raise RuntimeError(f"the pregen server exited with {code}")
     partial = world.directory.with_suffix(".partial")
     shutil.copytree(level(work / "server"), partial / "world")
-    record = {"digest": digest, "chunks": len(world.chunks), "seconds": round(time.time() - began)}
+    record = {
+        "sha256": tree_digest(partial / "world"),
+        "chunks": len(world.chunks),
+        "seconds": round(time.time() - began),
+    }
     (partial / "pregen.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
     partial.replace(world.directory)
     shutil.rmtree(work)

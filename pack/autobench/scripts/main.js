@@ -48,30 +48,8 @@ function area(dimension, [x0, z0], [x1, z1]) {
   };
 }
 
-// Each sample chunk's hash over its columns' topmost block and height, after loading the samples, offsets from spawn.
-async function digest(samples) {
-  const dimension = world.getDimension("overworld");
-  const manager = world.tickingAreaManager;
-  const [sx, sz] = spawnChunk();
-  const chunks = samples.map(([dx, dz]) => [sx + dx, sz + dz]);
-  const ids = chunks.map(([x, z]) => `autobench:digest_${x}_${z}`);
-  await Promise.all(chunks.map((chunk, i) => manager.createTickingArea(ids[i], area(dimension, chunk, chunk))));
-  const hashes = chunks.map(([cx, cz]) => {
-    let hash = FNV_OFFSET;
-    for (let x = cx * CHUNK_BLOCKS; x < (cx + 1) * CHUNK_BLOCKS; x++) {
-      for (let z = cz * CHUNK_BLOCKS; z < (cz + 1) * CHUNK_BLOCKS; z++) {
-        const top = dimension.getTopmostBlock({ x, z });
-        hash = fnv(hash, `${top.typeId} ${top.y};`);
-      }
-    }
-    return hex(hash);
-  });
-  ids.forEach((id) => manager.removeTickingArea(id));
-  console.log(`autobench digest ${hashes.join(" ")}`);
-}
-
 // Sets and restores one block in every chunk within `radius` of the spawn chunk, so the server saves each one.
-async function pregen({ radius, samples }) {
+async function pregen({ radius }) {
   const dimension = world.getDimension("overworld");
   const manager = world.tickingAreaManager;
   const [sx, sz] = spawnChunk();
@@ -93,7 +71,7 @@ async function pregen({ radius, samples }) {
       manager.removeTickingArea(PREGEN_AREA);
     }
   }
-  await digest(samples);
+  console.log("autobench pregen done");
 }
 
 const placed = [];
@@ -116,7 +94,6 @@ function census() {
 
 const handlers = {
   "autobench:pregen": ({ message }) => pregen(JSON.parse(message)),
-  "autobench:digest": ({ message }) => digest(JSON.parse(message).samples),
   "autobench:mobs": ({ sourceEntity, message }) => place(sourceEntity, JSON.parse(message)),
   "autobench:census": census,
 };

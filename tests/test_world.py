@@ -1,15 +1,13 @@
 from autobench.resolve import Package
-from autobench.world import DIGEST_SAMPLES, World
+from autobench.world import World
 
 BUILD = Package("bds", "1.26.71.1")
 
 
-def test_the_world_holds_the_disc_around_the_spawn_chunk_and_samples_it_by_the_seed() -> None:
+def test_the_world_holds_the_disc_around_the_spawn_chunk() -> None:
     world = World(BUILD, 19990528, 6)
     assert (0, 0) in world.chunks and (6, 0) in world.chunks and (5, 5) not in world.chunks
-    assert len(world.samples) == DIGEST_SAMPLES
-    assert set(world.samples) <= set(world.chunks)
-    assert world.samples == World(BUILD, 19990528, 6).samples
+    assert len(world.chunks) == 113
 
 
 def test_the_key_changes_with_the_build_the_seed_and_the_chunk_set() -> None:
