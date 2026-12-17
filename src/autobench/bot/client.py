@@ -81,10 +81,6 @@ class Setup:
     emit: Emit
 
 
-def vector(v: bp.Vec3) -> list[float]:
-    return [v.x, v.y, v.z]
-
-
 class Bot:
     def __init__(self, index: int, setup: Setup, flight: Flight) -> None:
         self.index = index
@@ -385,15 +381,8 @@ class Bot:
         if packet.tick < self.teleported_tick:
             return
         self.counts["corrections"] += 1
-        self.setup.emit(
-            "correction",
-            bot=self.index,
-            kind="prediction",
-            tick=packet.tick,
-            behind=self.tick - packet.tick,
-            deviation=self.deviation(packet, packet.tick),
-            delta=vector(packet.pos_delta),
-        )
+        deviation = self.deviation(packet, packet.tick)
+        self.setup.emit("correction", bot=self.index, kind="prediction", tick=packet.tick, deviation=deviation)
         self.body = Body(packet.pos.x, packet.pos.z, packet.pos_delta.x, packet.pos_delta.z)
         self.y = packet.pos.y
         replayed = deque((sent for sent in self.inputs if sent.tick <= packet.tick), REPLAY_TICKS)
