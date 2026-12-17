@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Relative performance benchmark of Minecraft Bedrock servers"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "bedrock-protocol>=0.5.2",
     "cryptography>=42",
@@ -29,7 +29,7 @@ dev = ["pytest>=8", "ruff>=0.14"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
