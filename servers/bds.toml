@@ -1,6 +1,13 @@
 source = "mojang"
 
+[settings."server.properties"]
+players = "max-players"
+view-distance = "view-distance"
+seed = "level-seed"
+
 [config."server.properties"]
+gamemode = "creative"
 online-mode = false
 allow-list = false
 enable-lan-visibility = true
+emit-server-telemetry = false

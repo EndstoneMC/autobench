@@ -1,4 +1,5 @@
-source = "endstone"
+source = "pypi:endstone"
+base = "bds"
 
 [config."endstone.toml".settings]
 connection-throttle = 0

@@ -2,44 +2,40 @@ from pathlib import Path
 
 import pytest
 
-from autobench.model import Arm, Experiment, Machine, Phase, Scenario, ServerKind, load_all
+from autobench.model import Arm, Experiment, Layout, Machine, Scenario, Server, Until, load_all
 
 ROOT = Path(__file__).parent.parent
 
 
 @pytest.mark.parametrize(
-    ("cls", "directory"),
-    [(Scenario, "scenarios"), (Experiment, "experiments"), (Machine, "machines"), (ServerKind, "servers")],
+    ("load", "directory"),
+    [
+        (Scenario.load, "scenarios"),
+        (Experiment.load, "experiments"),
+        (Machine.load, "machines"),
+        (Server.load, "servers"),
+    ],
 )
-def test_repo_configs_load(cls: type, directory: str) -> None:
-    assert load_all(cls, ROOT / directory)
+def test_repo_configs_load(load, directory: str) -> None:
+    assert load_all(load, ROOT / directory)
 
 
-def test_scenario_reads_kebab_keys_and_nested_tables() -> None:
-    scenario = Scenario.load(ROOT / "scenarios" / "warm-join.toml")
-    assert scenario.name == "warm-join"
-    assert scenario.server["view-distance"] == 6
-    assert scenario.layout is not None and scenario.layout.spacing == 640
-    prime = scenario.phases[0]
-    assert (prime.players, prime.until) == (1, "views-ready")
-    assert prime.path is not None and prime.path.kind == "tour"
-
-
-def test_experiment_names_its_arms_by_table_key() -> None:
+def test_experiment_reads_kebab_keys_arms_and_typed_parameters() -> None:
     experiment = Experiment.load(ROOT / "experiments" / "endstone-vs-bds.toml")
-    assert experiment.arms == (Arm("bds", "bds", pinned_by="endstone"), Arm("endstone", "endstone"))
-    assert experiment.factors == {"players": (20, 40)}
-    assert experiment.order_seed == 7
+    assert experiment.arms[0] == Arm("bds", "bds", pinned_by="endstone")
+    assert experiment.parameters.layout == (Layout.SPREAD,)
+    assert Scenario.load(ROOT / "scenarios" / "join.toml").phases[1].until is Until.VIEWS_READY
 
 
-def test_unknown_key_is_rejected(tmp_path: Path) -> None:
+def test_unknown_parameter_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "typo.toml"
-    path.write_text('source = "mojang"\nsorce = "pypi:endstone"\n')
-    with pytest.raises(TypeError, match="sorce"):
-        ServerKind.load(path)
+    path.write_text((ROOT / "experiments" / "endstone-vs-bds.toml").read_text().replace("players =", "player ="))
+    with pytest.raises(TypeError, match="player"):
+        Experiment.load(path)
 
 
-@pytest.mark.parametrize("table", [{"name": "hold"}, {"name": "hold", "seconds": 60, "until": "joined"}])
-def test_phase_needs_exactly_one_end(table: dict) -> None:
-    with pytest.raises(ValueError, match="exactly one"):
-        Phase.parse(table)
+def test_server_inherits_its_base_file_by_file() -> None:
+    endstone = Server.load(ROOT / "servers" / "endstone.toml")
+    assert endstone.config["server.properties"]["gamemode"] == "creative"
+    assert endstone.config["endstone.toml"]["settings"]["connection-throttle"] == 0
+    assert endstone.settings["server.properties"]["view-distance"] == "view-distance"

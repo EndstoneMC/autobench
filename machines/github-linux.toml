@@ -1,6 +1,6 @@
 platform = "linux"
-server-cores = 2
-bot-cores = 1
+server-cpus = 2
+bot-cpus = 1
 
 [limits]
 bot-cpu-share = 0.7

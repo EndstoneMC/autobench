@@ -1,12 +1,27 @@
-"""Scenarios, experiments, machines and server kinds, loaded from TOML."""
+"""Scenarios, experiments, machines and servers, loaded from TOML."""
 
 import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, fields
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, Protocol, Self
+from typing import Any, Self
 
-type Value = str | int | float | bool
+
+class Platform(StrEnum):
+    LINUX = "linux"
+    WINDOWS = "windows"
+
+
+class Until(StrEnum):
+    JOINED = "joined"
+    VIEWS_READY = "views-ready"
+    DURATION = "duration"
+
+
+class Layout(StrEnum):
+    SPREAD = "spread"
+    CLUSTER = "cluster"
 
 
 def snake(table: Mapping[str, Any]) -> dict[str, Any]:
@@ -19,71 +34,51 @@ def read(path: Path) -> dict[str, Any]:
         return snake(tomllib.load(f))
 
 
-class Loadable(Protocol):
-    @classmethod
-    def load(cls, path: Path) -> Self: ...
-
-
-def load_all[T: Loadable](cls: type[T], directory: Path) -> dict[str, T]:
+def load_all[T](load: Callable[[Path], T], directory: Path) -> dict[str, T]:
     """Every `*.toml` in `directory`, keyed by file stem."""
-    return {path.stem: cls.load(path) for path in sorted(directory.glob("*.toml"))}
-
-
-@dataclass(frozen=True)
-class FlightPath:
-    kind: Literal["loop", "line", "tour"]
-    speed: float
-    radius: float | None = None
+    if not directory.is_dir():
+        raise FileNotFoundError(directory)
+    return {path.stem: load(path) for path in sorted(directory.glob("*.toml"))}
 
 
 @dataclass(frozen=True)
 class Phase:
     name: str
-    seconds: float | None = None
-    until: Literal["joined", "views-ready"] | None = None
+    until: Until
     timeout: float | None = None
-    players: int | None = None
     measure: bool = False
-    path: FlightPath | None = None
-
-    def __post_init__(self) -> None:
-        if (self.seconds is None) == (self.until is None):
-            raise ValueError(f"phase {self.name!r} needs exactly one of seconds and until")
-
-    @classmethod
-    def parse(cls, table: Mapping[str, Any]) -> Self:
-        fields = snake(table)
-        if "path" in fields:
-            fields["path"] = FlightPath(**fields["path"])
-        return cls(**fields)
-
-
-@dataclass(frozen=True)
-class Layout:
-    kind: Literal["spread", "cluster"]
-    y: int
-    spacing: int = 0
 
 
 @dataclass(frozen=True)
 class Scenario:
+    """What the players do."""
+
     name: str
     question: str
     metrics: tuple[str, ...]
-    seed: int
-    players: int
     phases: tuple[Phase, ...]
-    server: Mapping[str, Value] = field(default_factory=dict)
-    layout: Layout | None = None
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["metrics"] = tuple(fields["metrics"])
-        fields["phases"] = tuple(Phase.parse(phase) for phase in fields["phases"])
-        if "layout" in fields:
-            fields["layout"] = Layout(**fields["layout"])
+        fields["phases"] = tuple(Phase(**snake(phase) | {"until": Until(phase["until"])}) for phase in fields["phases"])
         return cls(name=path.stem, **fields)
+
+
+@dataclass(frozen=True)
+class Parameters:
+    """The levels of each parameter an experiment runs."""
+
+    players: tuple[int, ...]
+    layout: tuple[Layout, ...]
+    view_distance: tuple[int, ...]
+    mobs_per_player: tuple[int, ...]
+    duration: tuple[float, ...]
+    seed: tuple[int, ...]
+
+
+PARAMETERS = {parameter.name for parameter in fields(Parameters)}
 
 
 @dataclass(frozen=True)
@@ -99,16 +94,17 @@ class Experiment:
     question: str
     scenarios: tuple[str, ...]
     arms: tuple[Arm, ...]
-    blocks: int
+    parameters: Parameters
+    repeats: int
     order_seed: int
-    factors: Mapping[str, tuple[Value, ...]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["scenarios"] = tuple(fields["scenarios"])
         fields["arms"] = tuple(Arm(name=name, **snake(arm)) for name, arm in fields["arms"].items())
-        fields["factors"] = {name: tuple(levels) for name, levels in fields.get("factors", {}).items()}
+        levels = {name: tuple(values) for name, values in snake(fields["parameters"]).items()}
+        fields["parameters"] = Parameters(**levels | {"layout": tuple(map(Layout, levels["layout"]))})
         return cls(name=path.stem, **fields)
 
 
@@ -124,24 +120,47 @@ class Limits:
 @dataclass(frozen=True)
 class Machine:
     name: str
-    platform: Literal["linux", "windows"]
-    server_cores: int
-    bot_cores: int
+    platform: Platform
+    server_cpus: int
+    bot_cpus: int
     limits: Limits
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
+        fields["platform"] = Platform(fields["platform"])
         fields["limits"] = Limits(**snake(fields["limits"]))
         return cls(name=path.stem, **fields)
 
 
+type Files = Mapping[str, Mapping[str, Any]]
+
+
+def merge(base: Files, files: Files) -> Files:
+    """`files` over `base`, key by key within each file."""
+    return {name: {**base.get(name, {}), **files.get(name, {})} for name in base.keys() | files.keys()}
+
+
 @dataclass(frozen=True)
-class ServerKind:
+class Server:
+    """How to install, configure and launch a server.
+
+    `settings` maps parameters to the server's own keys, by file; `config` holds its fixed keys, by file.
+    """
+
     name: str
     source: str
-    config: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    settings: Files = field(default_factory=dict)
+    config: Files = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        return cls(name=path.stem, **read(path))
+        fields = read(path)
+        if base := fields.pop("base", None):
+            inherited = cls.load(path.with_stem(base))
+            fields["settings"] = merge(inherited.settings, fields.get("settings", {}))
+            fields["config"] = merge(inherited.config, fields.get("config", {}))
+        for keys in fields.get("settings", {}).values():
+            if unknown := snake(keys).keys() - PARAMETERS:
+                raise ValueError(f"{path.name}: unknown parameters {sorted(unknown)}")
+        return cls(name=path.stem, **fields)

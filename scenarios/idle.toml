@@ -1,8 +1,5 @@
 question = "What does an empty server cost?"
 metrics = ["hold.cost", "hold.mspt", "hold.tps", "hold.rss"]
-seed = 20261010
-players = 0
-server = { gamemode = "creative", view-distance = 6, tick-distance = 4, client-side-chunk-generation-enabled = false }
 phases = [
-  { name = "hold", seconds = 60, measure = true },
+  { name = "hold", until = "duration", measure = true },
 ]
