@@ -1,7 +1,6 @@
 question = "How fast does Endstone ready the views of joining players compared with the BDS build it runs on?"
 scenarios = ["join", "join-pregen"]
 repeats = 3
-order-seed = 7
 
 [parameters]
 players = [10, 20]

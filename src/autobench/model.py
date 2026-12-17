@@ -113,7 +113,6 @@ class Experiment:
     arms: tuple[Arm, ...]
     parameters: Parameters
     repeats: int
-    order_seed: int
 
     @classmethod
     def load(cls, path: Path) -> Self:

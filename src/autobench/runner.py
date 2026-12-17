@@ -41,6 +41,7 @@ PORT_FREE_TIMEOUT = 120
 PROBE_TIMEOUT = 15
 TPS_PERCENTILE = 5
 MSPT_PERCENTILES = (50, 95, 99)
+ORDER_SEED_BITS = 32
 
 
 @dataclass(frozen=True)
@@ -159,8 +160,8 @@ class Session:
             "runtime": list(map(entry, runtime())),
         }
 
-    def execute(self, run: Run, directory: Path, work: Path, provenance: Mapping[str, Any]) -> dict[str, Any]:
-        """Install, start, load and stop the run's server in `work`; judge the run and record it in `directory`."""
+    def execute(self, run: Run, directory: Path, work: Path, header: Mapping[str, Any]) -> dict[str, Any]:
+        """Install, start, load and stop the run's server in `work`; judge the run and record it after `header`."""
         directory.mkdir()
         server = self.servers[run.arm.server]
         events = directory / "bots.jsonl.gz"
@@ -196,10 +197,8 @@ class Session:
                 for status, reasons in bot_faults.items():
                     faults[status] += reasons
         record = {
-            "schema": SCHEMA,
-            **provenance,
+            **header,
             "run": {"id": run.id, "block": run.block},
-            "order_seed": self.experiment.order_seed,
             "arm": asdict(run.arm),
             "parameters": self.parameters,
             "status": judge(faults),
@@ -210,14 +209,15 @@ class Session:
         return record
 
     def run(self) -> list[Status]:
-        """Every run of the plan into a new session directory; returns their statuses."""
+        """Every run of a plan in a freshly drawn order into a new session directory; returns their statuses."""
         name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{self.experiment.name}-{self.scenario.name}"
         results = RESULTS.absolute() / name
         results.mkdir(parents=True)
-        provenance = self.provenance()
+        seed = random.getrandbits(ORDER_SEED_BITS)
+        header = {"schema": SCHEMA, **self.provenance(), "order_seed": seed}
         statuses = []
-        for run in plan(self.experiment.arms, self.experiment.repeats, self.experiment.order_seed):
-            record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, provenance)
+        for run in plan(self.experiment.arms, self.experiment.repeats, seed):
+            record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, header)
             print(f"{run.id}: {record['status']} {json.dumps(record['reasons'])} {json.dumps(record.get('phases'))}")
             statuses.append(record["status"])
         return statuses
