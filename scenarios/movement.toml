@@ -1,0 +1,7 @@
+question = "What does a loaded world cost per tick with N players flying loops?"
+metrics = ["hold.cost", "hold.mspt", "hold.tps", "load.view-ready"]
+phases = [
+  { name = "join", until = "joined", timeout = 60 },
+  { name = "load", until = "views-ready", timeout = 600 },
+  { name = "hold", until = "duration", measure = true, path = { kind = "loop", y = 160, radius = 24, speed = 10.92 } },
+]

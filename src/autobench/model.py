@@ -24,6 +24,12 @@ class Layout(StrEnum):
     CLUSTER = "cluster"
 
 
+class PathKind(StrEnum):
+    LOOP = "loop"
+    LINE = "line"
+    HOVER = "hover"
+
+
 def snake(table: Mapping[str, Any]) -> dict[str, Any]:
     """`table` with its kebab-case keys as field names."""
     return {key.replace("-", "_"): value for key, value in table.items()}
@@ -42,11 +48,29 @@ def load_all[T](load: Callable[[Path], T], directory: Path) -> dict[str, T]:
 
 
 @dataclass(frozen=True)
+class FlightPath:
+    """A flight path at height `y`: `speed` in blocks per second, `radius` of a loop in blocks."""
+
+    kind: PathKind
+    y: float
+    speed: float = 0.0
+    radius: float = 0.0
+
+
+@dataclass(frozen=True)
 class Phase:
     name: str
     until: Until
     timeout: float | None = None
     measure: bool = False
+    path: FlightPath | None = None
+
+    @classmethod
+    def load(cls, table: Mapping[str, Any]) -> Self:
+        fields = snake(table) | {"until": Until(table["until"])}
+        if path := fields.get("path"):
+            fields["path"] = FlightPath(**snake(path) | {"kind": PathKind(path["kind"])})
+        return cls(**fields)
 
 
 @dataclass(frozen=True)
@@ -62,7 +86,7 @@ class Scenario:
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["metrics"] = tuple(fields["metrics"])
-        fields["phases"] = tuple(Phase(**snake(phase) | {"until": Until(phase["until"])}) for phase in fields["phases"])
+        fields["phases"] = tuple(map(Phase.load, fields["phases"]))
         return cls(name=path.stem, **fields)
 
 
@@ -123,6 +147,7 @@ class Machine:
     platform: Platform
     server_cpus: int
     bot_cpus: int
+    bots_per_worker: int
     limits: Limits
 
     @classmethod
@@ -150,12 +175,14 @@ class Server:
     """How to install, configure and launch a server.
 
     `settings` maps parameters to the server's own keys, by file; `config` holds its fixed keys, by file.
-    `tick-thread` names the thread that runs the server's ticks.
+    `tick-thread` names the thread that runs the server's ticks; `join-concurrency` caps the joins in flight from
+    one address.
     """
 
     name: str
     source: str
     tick_thread: str | None = None
+    join_concurrency: int | None = None
     settings: Files = field(default_factory=dict)
     config: Files = field(default_factory=dict)
 
