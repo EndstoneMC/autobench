@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from autobench.compare import check, compare, interval, markdown, measures, report
+from autobench.compare import check, compare, interval, markdown, measures, profiles, report
 from autobench.model import Gate, Phase, Scenario, Until
 from autobench.resolve import sha256
 
@@ -35,6 +35,27 @@ def test_compare_pairs_passed_arms_within_blocks_and_leaves_out_blocks_with_an_i
     [result] = compare(SCENARIO, runs, ["b"], "a")
     assert result.metric == "hold.cost.process"
     assert result.logs == pytest.approx((math.log(1.1), math.log(0.9)))
+
+
+def profiled(block: int | None, status: str, unwound: float, tick: float, se: float) -> dict:
+    functions = {"Level::tick()": {"ms": tick, "se": se}}
+    profile = {"ms": tick + 1, "unwound": unwound, "named": 0.95, "functions": functions}
+    return run(block, "b", status, 1.0) | {"profile": profile}
+
+
+def test_profiles_average_an_arm_s_trusted_passed_block_profiles() -> None:
+    session = [
+        profiled(None, "passed", 0.99, 9.0, 0.1),
+        profiled(1, "passed", 0.98, 2.0, 0.03),
+        profiled(2, "passed", 0.96, 3.0, 0.04),
+        profiled(3, "passed", 0.5, 9.0, 0.1),
+        profiled(4, "failed", 0.99, 9.0, 0.1),
+        run(1, "a", "passed", 1.0),
+    ]
+    [profile] = profiles("idle", session, ["a", "b"])
+    assert (profile["arm"], profile["runs"], profile["trusted"], profile["ms"]) == ("b", 3, 2, 3.5)
+    assert (profile["unwound"], profile["named"]) == ((0.5, 0.98), (0.95, 0.95))
+    assert profile["functions"]["Level::tick()"] == {"ms": 2.5, "se": pytest.approx(0.025)}
 
 
 GATE = Gate("idle", "hold.cost.process", "b", at_least=0.9, at_most=1.1)

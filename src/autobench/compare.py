@@ -13,6 +13,7 @@ from scipy import stats
 
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, Experiment, Gate, Machine, Scenario
 from autobench.plan import LEVEL, repeats
+from autobench.profiler import TRUSTED_UNWOUND
 from autobench.resolve import sha256
 from autobench.status import SERVER_FAULTS, Status
 
@@ -99,6 +100,37 @@ def check(gate: Gate, logs: Sequence[float], faults: Mapping[str, int], planned:
     return reasons
 
 
+def profiles(scenario: str, session: Sequence[Record], arms: Sequence[str]) -> Iterator[dict[str, Any]]:
+    """Per profiled arm, each function's ms per tick as the mean over its passed blocks' trusted profiles, with its
+    standard error, and the range of every profile's unwound and named shares."""
+    for arm in arms:
+        runs = [run for run in session if run["arm"]["name"] == arm and run["run"]["block"] is not None]
+        found = [run["profile"] for run in runs if run["status"] == Status.PASSED and "profile" in run]
+        if not found:
+            continue
+        trusted = [profile for profile in found if profile["unwound"] >= TRUSTED_UNWOUND]
+        rows = {}
+        for name in dict.fromkeys(name for profile in trusted for name in profile["functions"]):
+            cells = [profile["functions"].get(name, {"ms": 0.0, "se": 0.0}) for profile in trusted]
+            se = math.sqrt(sum(cell["se"] ** 2 for cell in cells)) / len(cells)
+            rows[name] = {"ms": statistics.fmean(cell["ms"] for cell in cells), "se": se}
+        yield {
+            "scenario": scenario,
+            "arm": arm,
+            "runs": len(found),
+            "trusted": len(trusted),
+            "ms": statistics.fmean(profile["ms"] for profile in trusted) if trusted else None,
+            "unwound": shares(found, "unwound"),
+            "named": shares(found, "named"),
+            "functions": dict(sorted(rows.items(), key=lambda item: -item[1]["ms"])),
+        }
+
+
+def shares(profiles: Sequence[Record], share: str) -> tuple[float, float]:
+    """The lowest and highest of a share over the profiles."""
+    return min(profile[share] for profile in profiles), max(profile[share] for profile in profiles)
+
+
 def registered(directory: Path, entry: Record) -> None:
     """Raise unless the file the runs record still has the hash they record."""
     if (now := sha256(directory / f"{entry['name']}.toml")) != entry["sha256"]:
@@ -127,7 +159,7 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     experiment = Experiment.load(EXPERIMENTS / f"{entry['name']}.toml")
     names = [arm.name for arm in experiment.arms]
     arms = [name for name in names if name != experiment.baseline]
-    summaries, comparisons, faults = [], [], {}
+    summaries, comparisons, faults, profiled = [], [], {}, []
     for session in runs:
         registered(SCENARIOS, session[0]["scenario"])
         scenario = Scenario.load(SCENARIOS / f"{session[0]['scenario']['name']}.toml")
@@ -141,6 +173,7 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
             }
         )
         comparisons += compare(scenario, session, arms, experiment.baseline)
+        profiled += profiles(scenario.name, session, names)
     if len(faults) < len(summaries):
         raise ValueError("one session per scenario")
     found = {(c.scenario, c.metric, c.arm): c.logs for c in comparisons}
@@ -168,6 +201,7 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
             for c in comparisons
         ],
         "gates": gates,
+        "profiles": profiled,
         "passed": not any(gate["reasons"] for gate in gates),
     }
 
@@ -239,4 +273,25 @@ def markdown(result: Mapping[str, Any]) -> str:
         bounds = (gate[bound] or "" for bound in ("at_least", "at_most"))
         sd = "" if gate["sd"] is None else f"{gate['sd']:.4f}"
         lines.append(row(gate["scenario"], gate["metric"], gate["arm"], gate["cpu"], *bounds, sd, verdict))
+    for profile in result["profiles"]:
+        thread = "" if profile["ms"] is None else f" The tick thread took {profile['ms']:.3f} ms per tick under perf."
+        lines += [
+            "",
+            f"## Profile of {profile['arm']} in {profile['scenario']}",
+            "",
+            f"Inclusive CPU ms per tick of the tick thread's named functions under perf, in a window after the "
+            f"measured one. {profile['trusted']} of {profile['runs']} runs have at least {TRUSTED_UNWOUND:.0%} of "
+            f"their samples unwound to the thread's entry, and only those count; unwound {span(profile['unwound'])}, "
+            f"named {span(profile['named'])} of the unwound.{thread}",
+            "",
+            *table("function", "ms per tick", "se"),
+        ]
+        lines += [
+            row(f"`{name}`", f"{cell['ms']:.3f}", f"{cell['se']:.3f}") for name, cell in profile["functions"].items()
+        ]
     return "\n".join(lines) + "\n"
+
+
+def span(shares: Sequence[float]) -> str:
+    low, high = shares
+    return f"{low:.1%}" if low == high else f"{low:.1%} to {high:.1%}"
