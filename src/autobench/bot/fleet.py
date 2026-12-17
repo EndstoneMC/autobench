@@ -162,11 +162,7 @@ def summary(
     with gzip.open(events, "rt", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     begin, end = window
-    health = [
-        line
-        for line in lines
-        if line["event"] == "health" and line["bots"] and line["since"] < end and line["t"] > begin
-    ]
+    health = [line for line in lines if line["event"] == "health" and line["since"] < end and line["t"] > begin]
     stats = [line for line in lines if line["event"] == "stats"]
     losses = [line for line in lines if line["event"] == "lost"]
     path = [distance for line in stats for distance in line["path"]]
