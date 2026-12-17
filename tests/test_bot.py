@@ -1,6 +1,7 @@
 import math
 
 import pytest
+from bedrock_protocol import PacketCompressionAlgorithm
 
 from autobench.bot.flight import Body, Flight, yaw
 from autobench.bot.framer import Framer
@@ -37,10 +38,10 @@ def test_framer_round_trips_compressed_and_plain_batches() -> None:
     framer = Framer()
     packets = [(1, b"a"), (0x200, b"b" * 300)]
     assert framer.decode(framer.encode(packets)) == packets
-    framer.compress(0, 256)
+    framer.compress(PacketCompressionAlgorithm.ZLIB, 256)
     assert framer.decode(framer.encode(packets)) == packets
     assert framer.decode(framer.encode(packets[:1])) == packets[:1]
-    framer.compress(0xFFFF, 0)
+    framer.compress(PacketCompressionAlgorithm.NONE, 0)
     assert framer.encode(packets)[0] == 0xFF
 
 
