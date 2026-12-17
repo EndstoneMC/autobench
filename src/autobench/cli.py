@@ -12,7 +12,7 @@ from autobench.compare import markdown, report
 from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, SERVERS, Experiment, Machine, Scenario, Server, load_all
 from autobench.plan import summary
 from autobench.resolve import lock, read_lock, write_lock
-from autobench.runner import RESULTS, WORK, Session
+from autobench.runner import RESULTS, WORK, Session, cpu
 from autobench.servers import download_name
 from autobench.status import SERVER_FAULTS, Status
 from autobench.world import build, pregen_world
@@ -45,6 +45,8 @@ def command() -> None:
     plan.add_argument("--machine", required=True)
     compare = commands.add_parser("compare", help="compare a run's sessions with their experiment's gates")
     compare.add_argument("sessions", nargs="+", type=Path)
+    model = commands.add_parser("cpu", help="print this runner's CPU model and fail unless it is the machine's")
+    model.add_argument("--machine", required=True)
     commands.add_parser("downloads", help=f"the file names of the server downloads in {LOCK_FILE}")
     world = commands.add_parser("world", help="the cache key of an experiment's pregenerated world, if it has one")
     world.add_argument("experiment")
@@ -58,6 +60,11 @@ def command() -> None:
         print(text)
         if not result["passed"]:
             raise SystemExit("a gate failed")
+        return
+    if args.command == "cpu":
+        print(found := cpu())
+        if found != (wanted := load_all(Machine.load, MACHINES)[args.machine].cpu):
+            raise SystemExit(f"not {wanted}")
         return
     if args.command == "downloads":
         print(" ".join(sorted({download_name(p) for p in read_lock(LOCK_FILE) if p.url and p.url.endswith(".zip")})))

@@ -142,6 +142,11 @@ def digest(directory: Path, name: str) -> dict[str, str]:
     return {"name": name, "sha256": sha256(directory / f"{name}.toml")}
 
 
+def cpu() -> str:
+    """This machine's CPU model."""
+    return re.search(r"^model name\s*: (.*)$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)[1]
+
+
 def lineage(server: Server, servers: Mapping[str, Server]) -> list[str]:
     """A server's name and the names of the files it is based on."""
     return [server.name, *(lineage(servers[server.base], servers) if server.base else [])]
@@ -159,13 +164,12 @@ class Session:
 
     def provenance(self) -> dict[str, Any]:
         """The config, server, pack and world files by their hashes, the host, and the versions of all that runs."""
-        cpu = re.search(r"^model name\s*: (.*)$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)[1]
         servers = {name for arm in self.experiment.arms for name in lineage(self.servers[arm.server], self.servers)}
         return {
             "experiment": digest(EXPERIMENTS, self.experiment.name),
             "scenario": digest(SCENARIOS, self.scenario.name),
             "machine": digest(MACHINES, self.machine.name)
-            | {"cpu": cpu, "cores": os.cpu_count(), "kernel": platform.release()},
+            | {"cpu": cpu(), "cores": os.cpu_count(), "kernel": platform.release()},
             "servers": [digest(SERVERS, name) for name in sorted(servers)],
             "pack": {"name": PACK.name, "sha256": tree_digest(PACK)},
             "world": self.world and {"key": self.world.key, "sha256": self.world.sha256},
