@@ -38,6 +38,7 @@ async function pregen({ radius }) {
   const manager = world.tickingAreaManager;
   const side = Math.floor(Math.sqrt(manager.maxChunkCount));
   const y = dimension.heightRange.min;
+  let chunks = 0;
   for (let x0 = -radius; x0 <= radius; x0 += side) {
     for (let z0 = -radius; z0 <= radius; z0 += side) {
       const [x1, z1] = [Math.min(x0 + side - 1, radius), Math.min(z0 + side - 1, radius)];
@@ -49,12 +50,13 @@ async function pregen({ radius }) {
           const permutation = block.permutation;
           block.setType(MARKER);
           block.setPermutation(permutation);
+          chunks++;
         }
       }
       manager.removeTickingArea(PREGEN);
     }
   }
-  console.log("autobench pregen done");
+  console.log(`autobench pregen done: ${chunks} chunks`);
 }
 
 system.afterEvents.scriptEventReceive.subscribe(({ id, message }) => {
