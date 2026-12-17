@@ -31,14 +31,13 @@ class Interval:
 
 def interval(logs: Sequence[float]) -> Interval:
     """The t interval at LEVEL on the mean of `logs`, back-transformed to ratios."""
-    mean = statistics.fmean(logs)
-    half = stats.t.ppf((1 + LEVEL) / 2, len(logs) - 1) * statistics.stdev(logs) / math.sqrt(len(logs))
-    return Interval(math.exp(mean), math.exp(mean - half), math.exp(mean + half))
+    bounds = stats.ttest_1samp(logs, 0).confidence_interval(LEVEL)
+    return Interval(math.exp(statistics.fmean(logs)), math.exp(bounds.low), math.exp(bounds.high))
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """`arm` over the baseline in one metric of a scenario: the log ratio of each block where both passed."""
+    """`arm` over the baseline in one metric of a scenario."""
 
     scenario: str
     metric: str
@@ -117,12 +116,12 @@ def read_session(directory: Path) -> list[Record]:
 
 def report(sessions: Sequence[Path]) -> dict[str, Any]:
     """The comparisons and gate verdicts of an experiment's sessions, one per scenario, as their files hold them."""
-    runs = {directory: read_session(directory) for directory in sessions}
-    entries = {run["experiment"]["sha256"]: run["experiment"] for session in runs.values() for run in session}
+    runs = [read_session(directory) for directory in sessions]
+    entries = {run["experiment"]["sha256"]: run["experiment"] for session in runs for run in session}
     if len(entries) > 1:
         raise ValueError(f"sessions of {len(entries)} experiment files")
     [entry] = entries.values()
-    cpus = {run["machine"]["cpu"] for session in runs.values() for run in session}
+    cpus = {run["machine"]["cpu"] for session in runs for run in session}
     if len(cpus) > 1:
         raise ValueError(f"sessions on {len(cpus)} CPU models: {sorted(cpus)}")
     [cpu] = cpus
@@ -131,7 +130,7 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     names = [arm.name for arm in experiment.arms]
     arms = [name for name in names if name != experiment.baseline]
     summaries, comparisons, faults = [], [], {}
-    for directory, session in runs.items():
+    for session in runs:
         registered(SCENARIOS, session[0]["scenario"])
         scenario = Scenario.load(SCENARIOS / f"{session[0]['scenario']['name']}.toml")
         statuses = {name: Counter(run["status"] for run in session if run["arm"]["name"] == name) for name in names}
@@ -139,7 +138,6 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
         summaries.append(
             {
                 "scenario": scenario.name,
-                "session": directory.name,
                 "blocks": len(blocks(session)),
                 "statuses": {name: dict(counts) for name, counts in statuses.items()},
             }
@@ -152,12 +150,12 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     for gate in experiment.gates:
         sides = {name: faults.get(gate.scenario, {}).get(name, 0) for name in (gate.arm, experiment.baseline)}
         logs = found.get((gate.scenario, gate.metric, gate.arm), ())
-        gates.append(asdict(gate) | {"cpu": cpu, "reasons": check(gate, logs, sides, experiment.repeats)})
+        sd = statistics.stdev(logs) if len(logs) > 1 else None
+        gates.append(asdict(gate) | {"cpu": cpu, "sd": sd, "reasons": check(gate, logs, sides, experiment.repeats)})
     return {
         "experiment": entry | {"question": experiment.question},
         "baseline": experiment.baseline,
         "cpu": cpu,
-        "level": LEVEL,
         "sessions": summaries,
         "comparisons": [
             {
@@ -181,8 +179,7 @@ METHOD = """\
 - Estimate: the geometric mean of the per-block ratios. Interval: {level:.0%} t interval on the mean log ratio,
   df = blocks - 1, back-transformed.
 - Assumptions: the per-block log ratios are independent and normal with one variance; every run is a fresh server
-  process and world; the warm-up run of each session is left out; no run is dropped as an outlier. Tick periods
-  are whole milliseconds, so a zero-width interval means every block had the same ratio.
+  process and world; the warm-up run of each session is left out; no run is dropped as an outlier.
 - A run is `failed` or `crashed` whenever the server is at fault, even with the harness unhealthy too. Such a run
   of the arm or the baseline, the warm-up included, fails every gate on that arm. A block with an `invalid` run
   (the harness or the runner unhealthy, the server not at fault) is void and left out, which assumes the harness's
@@ -203,7 +200,7 @@ def table(*header: str) -> list[str]:
 
 def markdown(result: Mapping[str, Any]) -> str:
     """The report as Markdown."""
-    experiment, gates, level = result["experiment"], result["gates"], result["level"]
+    experiment, gates = result["experiment"], result["gates"]
     passed = sum(not gate["reasons"] for gate in gates)
     lines = [
         f"# {experiment['name']}: {passed} of {len(gates)} gates passed",
@@ -213,7 +210,7 @@ def markdown(result: Mapping[str, Any]) -> str:
         "",
         "## Method",
         "",
-        METHOD.format(level=level, tail=(1 - level) / 2),
+        METHOD.format(level=LEVEL, tail=(1 - LEVEL) / 2),
         "## Sessions",
         "",
         *table("scenario", "blocks", "runs by status"),
@@ -225,14 +222,20 @@ def markdown(result: Mapping[str, Any]) -> str:
         )
         lines.append(row(session["scenario"], session["blocks"], statuses))
     lines += ["", f"## Ratios to {result['baseline']}", ""]
-    lines += table("scenario", "metric", "arm", "ratio", f"{level:.0%} interval", "blocks")
+    lines += table("scenario", "metric", "arm", "ratio", f"{LEVEL:.0%} interval", "blocks")
     for c in result["comparisons"]:
         bounds = c["interval"]
         estimate = [f"{bounds['ratio']:.3f}", f"{bounds['low']:.3f} to {bounds['high']:.3f}"] if bounds else ["", ""]
         lines.append(row(c["scenario"], c["metric"], c["arm"], *estimate, len(c["ratios"])))
-    lines += ["", "## Gates", "", *table("scenario", "metric", "arm", "CPU", "at least", "at most", "verdict")]
+    lines += [
+        "",
+        "## Gates",
+        "",
+        *table("scenario", "metric", "arm", "CPU", "at least", "at most", "sd of log ratios", "verdict"),
+    ]
     for gate in gates:
         verdict = "; ".join(gate["reasons"]) or "passed"
         bounds = (gate[bound] or "" for bound in ("at_least", "at_most"))
-        lines.append(row(gate["scenario"], gate["metric"], gate["arm"], gate["cpu"], *bounds, verdict))
+        sd = "" if gate["sd"] is None else f"{gate['sd']:.4f}"
+        lines.append(row(gate["scenario"], gate["metric"], gate["arm"], gate["cpu"], *bounds, sd, verdict))
     return "\n".join(lines) + "\n"

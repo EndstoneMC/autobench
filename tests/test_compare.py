@@ -1,20 +1,12 @@
 import math
 
 import pytest
-from scipy import stats
 
 from autobench.compare import check, compare, interval, measures
 from autobench.model import Gate, Phase, Scenario, Until
 
 LOGS = (0.031, -0.012, 0.054, 0.008, 0.022)
 SCENARIO = Scenario("idle", "?", ("hold.cost",), (Phase("hold", Until.DURATION, measure=True),))
-
-
-def test_interval_matches_scipy_s_one_sample_t_interval_on_the_log_ratios() -> None:
-    expected = stats.ttest_1samp(LOGS, 0).confidence_interval(0.95)
-    result = interval(LOGS)
-    assert (math.log(result.low), math.log(result.high)) == pytest.approx((expected.low, expected.high))
-    assert result.ratio == pytest.approx(math.exp(sum(LOGS) / len(LOGS)))
 
 
 def run(block: int | None, arm: str, status: str, cost: float) -> dict:
