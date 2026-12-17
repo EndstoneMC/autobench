@@ -143,9 +143,6 @@ class Limits:
 class Machine:
     name: str
     platform: Platform
-    server_cpus: int
-    bot_cpus: int
-    bots_per_worker: int
     limits: Limits
 
     @classmethod
