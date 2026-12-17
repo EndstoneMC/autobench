@@ -305,8 +305,9 @@ class Bot:
             loading = bp.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
-            for rule, value in self.setup.scenario.gamerules.items():
-                self.command(f"/gamerule {rule} {str(value).lower()}")
+            if self.index == 0:
+                for rule, value in self.setup.scenario.gamerules.items():
+                    self.command(f"/gamerule {rule} {str(value).lower()}")
             self.request_flight()
             self.place()
             self.tasks.create_task(every(TICK_SECONDS, self.tick_once, self.setup.lags))
