@@ -8,6 +8,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from platform import python_version
 from typing import Any
 
 import tomli_w
@@ -114,7 +115,7 @@ def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
 
 
 def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]:
-    """Each source resolved once; a pinned arm takes the BDS build its pinning server's arm hosts."""
+    """Each source resolved once, and this Python; a pinned arm takes the BDS build its pinning server's arm hosts."""
     hosting = [arm for arm in experiment.arms if arm.pinned_by is None]
     packages = [package for arm in hosting for package in resolve_arm(arm, servers)]
     for arm in experiment.arms:
@@ -122,7 +123,8 @@ def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]
             [pinning] = [host for host in hosting if host.server == arm.pinned_by]
             hosted = hosted_bds(pinning.name)
             packages += [replace(package, name=arm.name) for package in packages if package.name == hosted]
-    return packages + [package for name, spec in LIBRARIES.items() for package in resolve(name, spec)]
+    libraries = [package for name, spec in LIBRARIES.items() for package in resolve(name, spec)]
+    return [*packages, *libraries, Package("python", python_version())]
 
 
 def write_lock(packages: list[Package], path: Path) -> None:
