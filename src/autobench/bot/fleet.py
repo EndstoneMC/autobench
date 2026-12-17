@@ -3,7 +3,6 @@
 import asyncio
 import importlib
 import json
-import math
 import statistics
 import time
 import urllib.request
@@ -51,10 +50,12 @@ class Health:
 
 
 async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
-    live = [bot for bot in bots if bot.live and bot.view is not None]
+    live = [bot for bot in bots if bot.live]
     for bot in live:
-        emit("stats", **bot.stats())
-    emit("health", bots=sum(bot.placed_tick is not None for bot in live), **health.take())
+        if bot.view is not None:
+            emit("stats", **bot.stats())
+    placed = sum(bot.placed_tick is not None for bot in live)
+    emit("health", bots=len(live), placed=placed, **health.take())
 
 
 async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float) -> None:
@@ -89,17 +90,9 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join_timeo
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
-    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run.
-
-    Bot health is judged once every bot's view has been ready: joins and first view loads saturate the process.
-    """
+    """Placements, losses, ready views, corrections and bot health over a run; and what breaks the run."""
     lines = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
-    first_ready: dict[int, float] = {}
-    for line in lines:
-        if line["event"] == "view":
-            first_ready.setdefault(line["bot"], line["t"])
-    loaded = max(first_ready.values(), default=math.inf)
-    health = [line for line in lines if line["event"] == "health" and line["bots"] and line["since"] >= loaded]
+    health = [line for line in lines if line["event"] == "health" and line["bots"]]
     stats = [line for line in lines if line["event"] == "stats"]
     result = {
         "placed": sum(line["event"] == "flight" for line in lines),
@@ -115,6 +108,10 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         broken.append(f"{players - result['placed']} of {players} bots unplaced")
     if result["lost"]:
         broken.append(f"bots lost: {dict(result['lost'])}")
+    if result["ready"] < players:
+        broken.append(f"{players - result['ready']} of {players} views never ready")
+    if result["corrections"]:
+        broken.append(f"{result['corrections']} inputs corrected")
     if result["share_max"] > limits.bot_cpu_share:
         broken.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
     if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:
