@@ -23,6 +23,8 @@ from autobench.bot.view import View
 TICK_SECONDS = 0.05
 EYE_HEIGHT = 1.62
 OVERWORLD_SUB_CHUNKS = range(-4, 20)
+# BDS holds a player at a teleport's target for the input that acknowledges it and the next one.
+TELEPORT_SETTLE_TICKS = 2
 # Inputs kept to replay after a correction, which names a tick about one round trip back.
 REPLAY_TICKS = 100
 
@@ -71,7 +73,6 @@ class Setup:
     view_distance: int
     join_timeout: float
     emit: Events
-    spawned: Callable[[int], None]
 
 
 def vector(v: bp.Vec3) -> list[float]:
@@ -195,9 +196,9 @@ class Bot:
             await self.connection.send(self.framer.encode(batch))
 
     def send_input(self) -> None:
-        """One tick's input: hover until placed, then steer onto the path's position at the next tick."""
+        """One tick's input: hover until placed and settled, then steer onto the path's position at the next tick."""
         ax = az = 0.0
-        if self.placed_tick is not None:
+        if self.placed_tick is not None and self.tick >= self.teleported_tick + TELEPORT_SETTLE_TICKS:
             dx, dz = self.flight.offset((self.tick + 1 - self.placed_tick) * TICK_SECONDS)
             ax, az = self.body.steer(self.centre[0] + dx, self.centre[1] + dz)
         self.body.step(ax, az)
@@ -239,13 +240,12 @@ class Bot:
 
     def place(self) -> None:
         self.reach(Stage.PLACE)
-        self.placed_tick = self.tick
+        self.placed_tick = self.tick + TELEPORT_SETTLE_TICKS
         self.centre = (self.body.x, self.body.z)
         self.deadline.reschedule(self.end)
         self.emit("stats", **self.stats())
-        self.emit(
-            "flight", bot=self.index, tick=self.tick, centre=[self.body.x, self.y, self.body.z], stages=self.stages
-        )
+        centre = [self.body.x, self.y, self.body.z]
+        self.emit("flight", bot=self.index, tick=self.placed_tick, centre=centre, stages=self.stages)
         self.report_ready(False)
 
     def on_NetworkSettingsPacket(self, packet: Any) -> None:
@@ -267,7 +267,6 @@ class Bot:
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
             self.request_flight()
             self.tasks.create_task(self.fly())
-            self.setup.spawned(self.index)
         else:
             raise Refused(repr(packet.status))
 
@@ -352,7 +351,7 @@ class Bot:
         if packet.player_id != self.runtime_id or packet.reset_position not in (mode.TELEPORT, mode.RESPAWN):
             return
         placing = (
-            self.stage is Stage.SPAWN
+            self.stage is not Stage.PLACE
             and packet.reset_position == mode.TELEPORT
             and round(packet.pos.y - EYE_HEIGHT) == self.flight.path.y
         )
