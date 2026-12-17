@@ -74,15 +74,10 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
 
 
 async def fly_all(
-    setup: Setup,
-    players: int,
-    path: FlightPath | None,
-    seconds: float,
-    mark: Callable[[], int],
-    after: Callable[[], None] | None,
+    setup: Setup, players: int, path: FlightPath | None, seconds: float, mark: Callable[[], int]
 ) -> tuple[int, int]:
-    """Start bots at the join rate; once each has a ready view or is lost, hold `seconds`, then run `after` while they
-    fly on; returns both ends' marks, the second taken before `after`."""
+    """Start bots at the join rate; once each has a ready view or is lost, hold `seconds`; returns both ends' marks, the
+    second taken before the bots leave."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i) if path else None) for i in range(players)]
     health = Health(setup.lags)
     async with asyncio.TaskGroup() as tasks:
@@ -98,8 +93,6 @@ async def fly_all(
             setup.emit("hold", seconds=seconds)
             await asyncio.sleep(seconds)
             held = mark()
-            if after:
-                await asyncio.to_thread(after)
             stop = asyncio.get_running_loop().time()
             for bot in bots:
                 if bot.live:
@@ -118,10 +111,8 @@ def fly(
     events: Path,
     mark: Callable[[], int],
     surface: Mapping[tuple[int, int], int],
-    after: Callable[[], None] | None,
 ) -> tuple[int, int]:
-    """Join the parameters' players to `target` as `scenario` says, hold, then run `after` while they fly on; returns
-    the `mark`s of the hold's ends."""
+    """Join the parameters' players to `target` as `scenario` says, then hold; returns the `mark`s of both ends."""
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with gzip.open(events, "wt", encoding="utf-8") as out:
@@ -142,7 +133,7 @@ def fly(
         gc.collect()
         gc.disable()
         try:
-            return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark, after))
+            return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
         finally:
             gc.enable()
 

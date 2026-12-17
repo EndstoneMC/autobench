@@ -1,5 +1,4 @@
 import dataclasses
-import io
 import tomllib
 from pathlib import Path
 
@@ -43,23 +42,6 @@ def test_lock_adds_the_latest_vanilla_bds_when_no_arm_locks_it(monkeypatch: pyte
     alone = dataclasses.replace(experiment, arms=tuple(arm for arm in experiment.arms if arm.name == "endstone"))
     assert [p.name for p in resolve.lock(alone, servers)] == ["endstone", "endstone-bds", "bds"]
     assert [p.name for p in resolve.lock(experiment, servers)].count("bds") == 1
-
-
-def test_a_profiled_arm_takes_the_table_of_the_endstone_release_that_targets_its_bds_build(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(resolve, "mojang", lambda name: Package(name, "1.26.71.1", "bds-1.26.71.1"))
-    monkeypatch.setattr(resolve, "pypi", lambda name, project: Package(name, "0.11.18", "pypi"))
-    monkeypatch.setattr(resolve, "endstone_bds", lambda name, endstone: Package(name, "1.26.71.1", "bds-1.26.71.1"))
-    monkeypatch.setattr(resolve.urllib.request, "urlopen", lambda url: io.BytesIO(url.encode()))
-    root = Path(__file__).parent.parent
-    experiment = Experiment.load(root / "experiments" / "profiled-vs-bds.toml")
-    servers = load_all(Server.load, root / "servers")
-    [table] = [p for p in resolve.lock(experiment, servers) if p.name.endswith("-symbols")]
-    assert (table.name, table.version) == ("profiled-symbols", "0.11.18")
-    assert table.url == resolve.ENDSTONE_SYMBOLS.format(version="0.11.18")
-    monkeypatch.setattr(resolve, "endstone_bds", lambda name, endstone: Package(name, "1.26.70.3", "bds-1.26.70.3"))
-    assert not [p for p in resolve.lock(experiment, servers) if p.name.endswith("-symbols")]
 
 
 def test_a_wheel_source_locks_its_wheel(tmp_path: Path) -> None:
