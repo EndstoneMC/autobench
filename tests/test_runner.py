@@ -35,7 +35,7 @@ def test_judge_puts_a_crash_before_the_harness_and_the_harness_before_the_server
 
 def test_summarise_takes_ticks_cpu_and_steal_between_the_window_s_outer_samples() -> None:
     ticks = [Tick(n, 1000 + 50 * n) for n in range(100)]
-    samples = [Sample(1000 * s, 10.0 * s, 9.0 * s, 0.0, 1.0 * s, 100.0 * s) for s in range(6)]
+    samples = [Sample(1000 * s, 10.0 * s, 9.0 * s, 1.0 * s, 100.0 * s) for s in range(6)]
     phase = summarise(ticks, samples, 1500, 4000)
     assert (phase["start"], phase["end"], phase["ticks"]) == (2000, 4000, 40)
     assert phase["cost"] == {"process": 0.5, "tick": pytest.approx(0.45)}

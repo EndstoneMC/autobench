@@ -1,4 +1,4 @@
-"""CPU of a server's process tree, its tick thread, this harness and the machine, from Linux's exact counters."""
+"""CPU of a server's process tree, its tick thread and the machine, from Linux's exact counters."""
 
 import threading
 import time
@@ -13,12 +13,11 @@ SAMPLE_SECONDS = 1
 
 
 class Sample(NamedTuple):
-    """CPU ms at wall clock `ms` of the server, its tick thread, this process with the bots, and the machine."""
+    """CPU ms at wall clock `ms` of the server, its tick thread and the machine."""
 
     ms: int
     process: float
     thread: float | None
-    bots: float
     steal: float
     cpu: float
 
@@ -46,13 +45,12 @@ def tree(root: psutil.Process) -> list[psutil.Process]:
     return [root, *root.children(recursive=True)]
 
 
-def threads(root: psutil.Process) -> dict[Thread, float]:
-    """CPU seconds of every thread in the process tree."""
-    return {
-        Thread(process, thread.id, thread_name(process, thread.id)): thread.user_time + thread.system_time
+def threads(root: psutil.Process) -> list[Thread]:
+    return [
+        Thread(process, thread.id, thread_name(process, thread.id))
         for process in tree(root)
         for thread in process.threads()
-    }
+    ]
 
 
 def named(root: psutil.Process, name: str | None) -> Thread | None:
@@ -63,7 +61,7 @@ def named(root: psutil.Process, name: str | None) -> Thread | None:
     return thread
 
 
-def sample(root: psutil.Process, thread: Thread | None, harness: psutil.Process) -> Sample:
+def sample(root: psutil.Process, thread: Thread | None) -> Sample:
     machine = psutil.cpu_times()
     # Guest time is already counted in user and nice.
     total = sum(machine) - machine.guest - machine.guest_nice
@@ -71,7 +69,6 @@ def sample(root: psutil.Process, thread: Thread | None, harness: psutil.Process)
         time.time_ns() // NS_PER_MS,
         sum(map(process_cpu, tree(root))),
         thread and thread_cpu(thread),
-        process_cpu(harness),
         machine.steal * MS_PER_S,
         total * MS_PER_S,
     )
@@ -84,7 +81,6 @@ class Sampler(threading.Thread):
         super().__init__()
         self.root = root
         self.thread = thread
-        self.harness = psutil.Process()
         self.samples = samples
         self.stopped = threading.Event()
 
@@ -99,7 +95,7 @@ class Sampler(threading.Thread):
     def run(self) -> None:
         while not self.stopped.is_set():
             try:
-                self.samples.append(sample(self.root, self.thread, self.harness))
+                self.samples.append(sample(self.root, self.thread))
             except (psutil.NoSuchProcess, FileNotFoundError):
                 return
             self.stopped.wait(SAMPLE_SECONDS)
