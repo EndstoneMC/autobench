@@ -1,0 +1,6 @@
+source = "mojang"
+
+[config."server.properties"]
+online-mode = false
+allow-list = false
+enable-lan-visibility = true

@@ -1,0 +1,9 @@
+question = "How fast does Endstone ready the views of joining players compared with the BDS build it runs on?"
+scenarios = ["cold-join", "warm-join"]
+factors = { players = [20, 40] }
+blocks = 3
+order-seed = 7
+
+[arms]
+bds = { server = "bds", pinned-by = "endstone" }
+endstone = { server = "endstone" }

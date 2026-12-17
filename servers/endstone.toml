@@ -1,0 +1,4 @@
+source = "endstone"
+
+[config."endstone.toml".settings]
+connection-throttle = 0
