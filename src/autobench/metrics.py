@@ -40,7 +40,7 @@ def within(ticks: Sequence[Tick], start: int, end: int) -> Sequence[Tick]:
 
 
 def periods(ticks: Sequence[Tick]) -> list[int]:
-    """Milliseconds between consecutive tick starts: MSPT."""
+    """Milliseconds between consecutive tick starts: the tick period."""
     return [b.ms - a.ms for a, b in pairwise(ticks)]
 
 

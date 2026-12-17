@@ -38,7 +38,7 @@ def test_summarise_takes_ticks_cpu_and_steal_between_the_window_s_outer_samples(
     phase = summarise(ticks, samples, 1500, 4000)
     assert (phase["start"], phase["end"], phase["ticks"]) == (2000, 4000, 40)
     assert phase["cost"] == {"process": 0.5, "tick": pytest.approx(0.45)}
-    assert phase["mspt"]["max"] == 50
+    assert phase["period"]["max"] == 50
     assert phase["steal"] == 0.01
 
 

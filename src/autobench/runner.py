@@ -41,7 +41,7 @@ PORT_FREE_TIMEOUT = 120
 # The level ticks within seconds of the ready line and the probe prints its ticks each second.
 PROBE_TIMEOUT = 15
 TPS_PERCENTILE = 5
-MSPT_PERCENTILES = (50, 95, 99)
+PERIOD_PERCENTILES = (50, 95, 99)
 ORDER_SEED_BITS = 32
 
 
@@ -100,7 +100,7 @@ def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end:
         "end": last.ms,
         "ticks": len(window),
         "tps": {"mean": statistics.fmean(tps), f"p{TPS_PERCENTILE}": metrics.percentile(tps, TPS_PERCENTILE)},
-        "mspt": {f"p{p}": metrics.percentile(periods, p) for p in MSPT_PERCENTILES} | {"max": max(periods)},
+        "period": {f"p{p}": metrics.percentile(periods, p) for p in PERIOD_PERCENTILES} | {"max": max(periods)},
         "cost": {
             "process": metrics.cost(first.process, last.process, window),
             "tick": None if first.thread is None else metrics.cost(first.thread, last.thread, window),
