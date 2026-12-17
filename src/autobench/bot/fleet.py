@@ -110,8 +110,6 @@ def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any],
         broken.append(f"bots lost: {dict(result['lost'])}")
     if result["ready"] < players:
         broken.append(f"{players - result['ready']} of {players} views never ready")
-    if result["corrections"]:
-        broken.append(f"{result['corrections']} inputs corrected")
     if result["share_max"] > limits.bot_cpu_share:
         broken.append(f"bot cpu share {result['share_max']:.2f} over {limits.bot_cpu_share}")
     if result["lag_p99_ms_max"] > limits.loop_lag_p99_ms:

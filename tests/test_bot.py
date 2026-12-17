@@ -1,10 +1,9 @@
 import math
-from dataclasses import astuple
 
 import pytest
-from bedrock_protocol import PacketCompressionAlgorithm, Vec3
+from bedrock_protocol import PacketCompressionAlgorithm
 
-from autobench.bot.flight import Body, Flight, Sent, look, replay, yaw
+from autobench.bot.flight import Flight, look, yaw
 from autobench.bot.framer import Framer
 from autobench.bot.view import View, disc
 from autobench.model import FlightPath
@@ -20,37 +19,6 @@ def test_loop_starts_at_the_start_keeps_its_radius_and_closes() -> None:
     assert flight.offset(0) == pytest.approx((0, 0))
     assert flight.offset(period) == pytest.approx((0, 0), abs=1e-9)
     assert math.dist(flight.offset(period / 2), (0, 0)) == pytest.approx(2 * LOOP.radius)
-
-
-def flown(ticks: int) -> list[Sent]:
-    """A body flown along the loop from rest."""
-    flight = Flight.seeded(LOOP, SEED)
-    body = Body(0.0, 0.0, 0.0)
-    sent = []
-    for tick in range(1, ticks):
-        ax, az = body.steer(*flight.offset(tick * 0.05))
-        body = body.step(ax, az)
-        sent.append(Sent(tick, ax, az, body))
-    return sent
-
-
-def bodies(sent: list[Sent]) -> list[float]:
-    return [value for s in sent for value in astuple(s.body)]
-
-
-def test_body_steers_onto_the_loop_from_rest_and_stays_on_it() -> None:
-    body = flown(400)[-1].body
-    assert math.dist((body.x, body.z), Flight.seeded(LOOP, SEED).offset(399 * 0.05)) == pytest.approx(0, abs=1e-9)
-
-
-def test_replay_from_the_server_s_report_of_the_bot_s_own_state_is_the_uninterrupted_flight() -> None:
-    sent = flown(200)
-    for k in (10, 49, 120):
-        at = sent[k].body
-        reported = Body.at(Vec3(x=at.x, y=at.y, z=at.z), Vec3(x=at.vx, y=0.0, z=at.vz))
-        replayed = replay(reported, sent[k + 1 :])
-        assert [s.tick for s in replayed] == [s.tick for s in sent[k + 1 :]]
-        assert bodies(replayed) == pytest.approx(bodies(sent[k + 1 :]), abs=1e-5)
 
 
 def test_yaw_faces_the_step_and_look_points_along_it() -> None:
