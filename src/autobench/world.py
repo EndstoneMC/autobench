@@ -1,16 +1,15 @@
-"""The pregenerated world: its chunk set, cache key and build by the pack."""
+"""The pregenerated world: its cache key and its build by the pack."""
 
 import hashlib
 import json
 import math
 import shutil
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from autobench.bot.view import CHUNK_BLOCKS, ChunkPos, disc
+from autobench.bot.view import CHUNK_BLOCKS
 from autobench.model import Arm, Experiment, Scenario, Server
 from autobench.resolve import HOSTED_BDS, Package, hosted_bds, tree_digest
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, install, level, locked
@@ -33,13 +32,8 @@ class World:
     radius: int
 
     @property
-    def chunks(self) -> list[ChunkPos]:
-        """The chunk set as offsets from chunk (0, 0)."""
-        return sorted(disc((0, 0), self.radius))
-
-    @property
     def key(self) -> str:
-        identity = {"build": self.build.version, "pack": tree_digest(PACK), "seed": self.seed, "chunks": self.chunks}
+        identity = {"build": self.build.version, "pack": tree_digest(PACK), "seed": self.seed, "radius": self.radius}
         return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
     @property
@@ -50,9 +44,10 @@ class World:
     def level(self) -> Path:
         return self.directory / "world"
 
-    def built(self) -> dict[str, Any]:
-        """The build's record: the sha256 of its files, chunk count and build time."""
-        return json.loads((self.directory / "pregen.json").read_text(encoding="utf-8"))
+    @property
+    def sha256(self) -> str:
+        """The sha256 of the world's files when it was built."""
+        return (self.directory / "sha256").read_text(encoding="utf-8")
 
 
 def plan(
@@ -68,7 +63,6 @@ def plan(
 
 def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, Any], work: Path) -> None:
     """Build the world on vanilla BDS by the pack's pregen event and record it under the world's key."""
-    began = time.time()
     partial = world.directory.with_suffix(".partial")
     for stale in (work, partial):
         shutil.rmtree(stale, ignore_errors=True)
@@ -82,11 +76,6 @@ def build(world: World, servers: Mapping[str, Server], parameters: Mapping[str, 
         if code := console.stop():
             raise RuntimeError(f"the pregen server exited with {code}")
     shutil.copytree(level(work / "server"), partial / "world")
-    record = {
-        "sha256": tree_digest(partial / "world"),
-        "chunks": len(world.chunks),
-        "seconds": round(time.time() - began),
-    }
-    (partial / "pregen.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    (partial / "sha256").write_text(tree_digest(partial / "world"), encoding="utf-8")
     partial.replace(world.directory)
     shutil.rmtree(work)
