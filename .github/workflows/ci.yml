@@ -19,7 +19,7 @@ jobs:
 
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     env:
       UV_LOCKED: 1
       PYTHONUNBUFFERED: 1
@@ -35,12 +35,7 @@ jobs:
           path: cache
           key: bds-${{ runner.os }}-${{ steps.downloads.outputs.files }}
       - run: uv run autobench idle endstone-vs-bds
-      - run: |
-          for round in 1 2; do
-            for loop in asyncio uvloop rloop rsloop; do
-              AUTOBENCH_LOOP=$loop uv run autobench fly endstone-vs-bds movement --machine github-linux || true
-            done
-          done
+      - run: uv run autobench fly endstone-vs-bds movement --machine github-linux
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:

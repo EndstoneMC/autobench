@@ -106,11 +106,7 @@ def fly(
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with events.open("w", encoding="utf-8", buffering=1) as out:
         setup = Setup(target, codec, answer["version"], seed, view_distance, join_timeout, Events(out), spawned)
-        import importlib as il, os
-        name = os.environ.get("AUTOBENCH_LOOP", "asyncio")
-        factory = None if name == "asyncio" else il.import_module(name).new_event_loop
-        print("loop", name)
-        asyncio.run(fly_all(setup, players, path, seconds), loop_factory=factory)
+        asyncio.run(fly_all(setup, players, path, seconds))
 
 
 def summary(events: Path, players: int, limits: Limits) -> tuple[dict[str, Any], list[str]]:
