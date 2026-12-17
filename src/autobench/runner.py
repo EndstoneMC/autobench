@@ -91,10 +91,8 @@ def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tupl
     """Fly the players if the scenario joins any, else hold idle; returns its start and each realised phase's end."""
     start = time.time()
     seconds = parameters["duration"]
-    if joins := [phase for phase in scenario.phases if phase.until is Until.JOINED]:
-        [join] = joins
-        [path] = [phase.path for phase in scenario.phases if phase.path]
-        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, path, join, events)
+    if any(phase.until is Until.JOINED for phase in scenario.phases):
+        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario.phases, events)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: ready + seconds}
     time.sleep(seconds)
     return start, {Until.DURATION: start + seconds}

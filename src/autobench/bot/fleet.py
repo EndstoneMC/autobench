@@ -7,7 +7,7 @@ import json
 import time
 import urllib.request
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -15,7 +15,7 @@ from autobench.bot.client import Bot, Emit, Setup, every
 from autobench.bot.flight import Flight
 from autobench.bot.view import CHUNK_BLOCKS
 from autobench.metrics import percentile
-from autobench.model import FlightPath, Limits, Phase
+from autobench.model import FlightPath, Limits, Phase, Until
 from autobench.servers import poll
 from autobench.status import Faults, Status
 
@@ -99,8 +99,11 @@ async def fly_all(setup: Setup, players: int, path: FlightPath, seconds: float, 
     return hold
 
 
-def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phase, events: Path) -> float:
-    """Fly the parameters' players against `target` as `join` says, for their duration from the time returned."""
+def fly(target: str, parameters: Mapping[str, Any], phases: Sequence[Phase], events: Path) -> float:
+    """Fly the parameters' players against `target` through `phases`, for their duration from the time returned."""
+    [join] = [phase for phase in phases if phase.until is Until.JOINED]
+    [load] = [phase for phase in phases if phase.until is Until.VIEWS_READY]
+    [path] = [phase.path for phase in phases if phase.path]
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
     with gzip.open(events, "wt", encoding="utf-8") as out:
@@ -111,6 +114,7 @@ def fly(target: str, parameters: Mapping[str, Any], path: FlightPath, join: Phas
             parameters["seed"],
             parameters["view_distance"],
             join.timeout,
+            load.timeout,
             emitter(out),
             [],
         )

@@ -67,6 +67,7 @@ class Setup:
     seed: int
     view_distance: int
     join_timeout: float
+    load_timeout: float
     emit: Emit
     lags: list[float]
 
@@ -281,6 +282,7 @@ class Bot:
             self.send(self.packets["ClientCacheStatusPacket"](enabled=False))
         elif packet.status == bp.PlayStatus.PLAYER_SPAWN:
             self.reach(Stage.SPAWN)
+            self.deadline.reschedule(asyncio.get_running_loop().time() + self.setup.load_timeout)
             loading = bp.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN
             self.send(self.packets["ServerboundLoadingScreenPacket"](serverbound_loading_screen_packet_type=loading))
             self.send(self.packets["SetLocalPlayerAsInitializedPacket"](player_id=self.runtime_id))
