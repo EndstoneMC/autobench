@@ -95,7 +95,7 @@ def act(
 ) -> tuple[int, dict[Until, int]]:
     """Join the players if the scenario has any, else hold idle; returns the `mark` of its start and phases' ends."""
     start = mark()
-    seconds = parameters["duration"] if any(phase.until is Until.DURATION for phase in scenario.phases) else 0
+    seconds = scenario.held(parameters["duration"])
     if scenario.join:
         ready, end = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events, mark, surface)
         return start, {Until.VIEWS_READY: ready, Until.DURATION: end}

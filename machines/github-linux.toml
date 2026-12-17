@@ -1,5 +1,14 @@
 max-players = 20
+# The longest a hosted job runs, in seconds: 6 h.
+job-limit = 21600
 
 [limits]
 bot-cpu-share = 0.7
 loop-lag-p99-ms = 20
+
+# Seconds measured on ci, at most: a job's setup before its first run, the pregenerated world's build, and a run's
+# install and start to its first tick by server, which includes waiting out the last run's sockets.
+[overhead]
+job = 20
+world = 20
+run = { bds = 65, endstone = 65 }

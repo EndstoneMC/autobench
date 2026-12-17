@@ -93,6 +93,10 @@ class Scenario:
             fields["path"] = FlightPath(**flight)
         return cls(name=path.stem, **fields)
 
+    def held(self, duration: float) -> float:
+        """The seconds the scenario holds after loading: `duration` if a phase lasts it, else none."""
+        return duration if any(phase.until is Until.DURATION for phase in self.phases) else 0
+
     @property
     def loading(self) -> Phase:
         """The phase that ends once every view is ready."""
@@ -164,17 +168,42 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class Overhead:
+    """Seconds measured on a machine, at most: a job's setup before its first run, the pregenerated world's build,
+    and a run's install and start to its first tick, by server."""
+
+    job: float
+    world: float
+    run: Mapping[str, float]
+
+
+@dataclass(frozen=True)
+class Spread:
+    """The standard deviation of per-block log ratios, with its degrees of freedom."""
+
+    sd: float
+    df: int
+
+
+@dataclass(frozen=True)
 class Machine:
-    """A runner class: the most players its bot process carries, from a pilot, and the limits that judge a run."""
+    """A runner class: the most players its bot process carries, the limits that judge a run, the longest a job may
+    run, in seconds, its measured overhead, and pilot spreads by scenario and metric."""
 
     name: str
     max_players: int
     limits: Limits
+    job_limit: float
+    overhead: Overhead
+    pilot: Mapping[str, Mapping[str, Spread]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Self:
         fields = read(path)
         fields["limits"] = Limits(**snake(fields["limits"]))
+        fields["overhead"] = Overhead(**fields["overhead"])
+        pilot = fields.get("pilot", {})
+        fields["pilot"] = {name: {m: Spread(**s) for m, s in metrics.items()} for name, metrics in pilot.items()}
         return cls(name=path.stem, **fields)
 
 
