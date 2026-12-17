@@ -6,7 +6,7 @@ import subprocess
 import tomllib
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +84,12 @@ def endstone_bds(name: str, endstone: str) -> list[Package]:
     ]
 
 
-PINNED_BDS: dict[str, Callable[[str, str], list[Package]]] = {"endstone": endstone_bds}
+HOSTED_BDS: dict[str, Callable[[str, str], list[Package]]] = {"endstone": endstone_bds}
+
+
+def hosted_bds(arm: str) -> str:
+    """The lock name of the BDS build an arm's server hosts."""
+    return f"{arm}-bds"
 
 
 def resolve(name: str, spec: str) -> list[Package]:
@@ -101,22 +106,23 @@ def resolve(name: str, spec: str) -> list[Package]:
 
 
 def resolve_arm(arm: Arm, servers: Mapping[str, Server]) -> list[Package]:
-    """The latest release of an arm's server with the BDS build it hosts, or the BDS build its `pinned_by` server hosts.
-
-    A hosted BDS build is locked as `<arm>-bds`.
-    """
-    if arm.pinned_by is not None:
-        [pinning] = resolve(arm.pinned_by, servers[arm.pinned_by].source)
-        return PINNED_BDS[arm.pinned_by](arm.name, pinning.version)
+    """The latest release of an arm's server, with the BDS build it hosts."""
     packages = resolve(arm.name, servers[arm.server].source)
-    if arm.server in PINNED_BDS:
-        packages += PINNED_BDS[arm.server](f"{arm.name}-bds", packages[0].version)
+    if arm.server in HOSTED_BDS:
+        packages += HOSTED_BDS[arm.server](hosted_bds(arm.name), packages[0].version)
     return packages
 
 
 def lock(experiment: Experiment, servers: Mapping[str, Server]) -> list[Package]:
-    arms = [package for arm in experiment.arms for package in resolve_arm(arm, servers)]
-    return arms + [package for name, spec in LIBRARIES.items() for package in resolve(name, spec)]
+    """Each source resolved once; a pinned arm takes the BDS build its pinning server's arm hosts."""
+    hosting = [arm for arm in experiment.arms if arm.pinned_by is None]
+    packages = [package for arm in hosting for package in resolve_arm(arm, servers)]
+    for arm in experiment.arms:
+        if arm.pinned_by is not None:
+            [pinning] = [host for host in hosting if host.server == arm.pinned_by]
+            hosted = hosted_bds(pinning.name)
+            packages += [replace(package, name=arm.name) for package in packages if package.name == hosted]
+    return packages + [package for name, spec in LIBRARIES.items() for package in resolve(name, spec)]
 
 
 def write_lock(packages: list[Package], path: Path) -> None:

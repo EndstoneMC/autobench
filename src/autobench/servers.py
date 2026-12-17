@@ -19,7 +19,7 @@ from typing import Any, Self
 import tomli_w
 
 from autobench.model import Arm, Files, Platform, Server, merge
-from autobench.resolve import ENDSTONE_MINECRAFT_VERSION, Package, run
+from autobench.resolve import ENDSTONE_MINECRAFT_VERSION, Package, hosted_bds, run
 
 PLATFORM = Platform(platform.system().lower())
 BDS_EXECUTABLE = {Platform.LINUX: "bedrock_server", Platform.WINDOWS: "bedrock_server.exe"}[PLATFORM]
@@ -99,7 +99,7 @@ def configure(server: Server, parameters: Mapping[str, Any], directory: Path) ->
 def install_endstone(arm: Arm, lock: list[Package], cache: Path, directory: Path) -> list[str]:
     """Endstone in its own venv over the BDS build it hosts, launched by its CLI as users do."""
     server = directory / "server"
-    install_bds(lock, f"{arm.name}-bds", cache, server)
+    install_bds(lock, hosted_bds(arm.name), cache, server)
     venv = directory / "venv"
     scripts = venv / VENV_SCRIPTS
     subprocess.run(["uv", "venv", "--python", sys.executable, venv], check=True)
