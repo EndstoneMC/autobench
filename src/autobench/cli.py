@@ -17,7 +17,7 @@ def boot_arms(experiment: Experiment, cache: Path, runs: Path) -> None:
     servers = load_all(Server.load, Path("servers"))
     parameters = {name.replace("_", "-"): levels[0] for name, levels in asdict(experiment.parameters).items()}
     packages = read_lock(LOCK_FILE)
-    session = runs / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    session = runs.absolute() / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for arm in experiment.arms:
         directory = session / arm.name
         command = install(arm, servers[arm.server], parameters, packages, cache, directory)
