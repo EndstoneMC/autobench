@@ -10,10 +10,16 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
+    "bedrock-protocol>=0.5.2",
+    "cryptography>=42",
+    "nethernet-python",
     "packaging>=25",
     "psutil>=7",
     "tomli-w>=1.2",
 ]
+
+[tool.uv.sources]
+nethernet-python = { git = "https://github.com/EndstoneMC/nethernet-python", branch = "main" }
 
 [project.scripts]
 autobench = "autobench.cli:main"
