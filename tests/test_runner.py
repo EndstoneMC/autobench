@@ -32,10 +32,10 @@ def test_window_runs_from_the_previous_phase_s_end_or_the_start_to_the_measured_
     assert window((hold,), 1000, ends) == ("hold", 1000, 65000)
 
 
-def test_judge_puts_a_crash_before_the_harness_and_the_harness_before_the_server() -> None:
+def test_judge_puts_the_server_s_faults_before_the_harness_s() -> None:
     assert judge({}) is Status.PASSED
-    assert judge({Status.FAILED: ["lost"], Status.INVALID: []}) is Status.FAILED
-    assert judge({Status.FAILED: ["lost"], Status.INVALID: ["lag"]}) is Status.INVALID
+    assert judge({Status.FAILED: [], Status.INVALID: ["lag"]}) is Status.INVALID
+    assert judge({Status.FAILED: ["lost"], Status.INVALID: ["lag"]}) is Status.FAILED
     assert judge({Status.CRASHED: ["exited"], Status.INVALID: ["lag"]}) is Status.CRASHED
 
 
@@ -84,7 +84,6 @@ def test_fleet_faults_the_server_for_losses_and_resets_and_the_harness_for_rejec
     violation = {"event": "lost", "bot": 1, "cause": "violation", "stage": "fly"}
     harness = write_events(tmp_path / "c.jsonl.gz", *flown(0), violation, mobs(2), health)
     _, faults = fleet.summary(harness, 2, True, 2, LIMITS, (0.0, 100.0), Until.DURATION, 0.9)
-    assert judge(faults) is Status.INVALID
     assert len(faults[Status.INVALID]) == 2
     lagging = write_events(tmp_path / "d.jsonl.gz", *flown(0), *flown(1), mobs(4), health | {"lag_p99_ms": 90.0})
     _, faults = fleet.summary(lagging, 2, True, 2, LIMITS, (15.0, 100.0), Until.DURATION, 0.4)

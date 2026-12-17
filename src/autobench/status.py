@@ -12,8 +12,8 @@ class Status(StrEnum):
 
 type Faults = dict[Status, list[str]]
 
-# A crash is the server's whatever the harness did; an unhealthy harness voids every other fault it saw.
-PRECEDENCE = (Status.CRASHED, Status.INVALID, Status.FAILED)
+# Every fault of the server outranks an unhealthy harness, so a server fault never turns into a void block.
+PRECEDENCE = (Status.CRASHED, Status.FAILED, Status.INVALID)
 
 
 def judge(faults: Faults) -> Status:
