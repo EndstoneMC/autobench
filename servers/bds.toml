@@ -17,5 +17,7 @@ default-player-permission-level = "operator"
 allow-cheats = true
 # Bots send their path and ignore the server's physics; it accepts their position within this distance.
 player-position-acceptance-threshold = 8
+# The pregen build loads its whole chunk set as one ticking area.
+transient-ticking-area-max-chunks = "unlimited"
 # Prints the tick probe's script console output.
 content-log-console-output-enabled = true

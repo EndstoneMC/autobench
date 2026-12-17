@@ -35,25 +35,17 @@ function area(dimension, [x0, z0], [x1, z1]) {
 // Sets and restores one block in every chunk within `radius` of chunk (0, 0), so the server saves each one.
 async function pregen({ radius }) {
   const dimension = world.getDimension("overworld");
-  const manager = world.tickingAreaManager;
-  const side = Math.floor(Math.sqrt(manager.maxChunkCount));
+  await world.tickingAreaManager.createTickingArea(PREGEN, area(dimension, [-radius, -radius], [radius, radius]));
   const y = dimension.heightRange.min;
   let chunks = 0;
-  for (let x0 = -radius; x0 <= radius; x0 += side) {
-    for (let z0 = -radius; z0 <= radius; z0 += side) {
-      const [x1, z1] = [Math.min(x0 + side - 1, radius), Math.min(z0 + side - 1, radius)];
-      await manager.createTickingArea(PREGEN, area(dimension, [x0, z0], [x1, z1]));
-      for (let dx = x0; dx <= x1; dx++) {
-        for (let dz = z0; dz <= z1; dz++) {
-          if (dx * dx + dz * dz > radius * radius) continue;
-          const block = dimension.getBlock({ x: dx * CHUNK_BLOCKS, y, z: dz * CHUNK_BLOCKS });
-          const permutation = block.permutation;
-          block.setType(MARKER);
-          block.setPermutation(permutation);
-          chunks++;
-        }
-      }
-      manager.removeTickingArea(PREGEN);
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      if (dx * dx + dz * dz > radius * radius) continue;
+      const block = dimension.getBlock({ x: dx * CHUNK_BLOCKS, y, z: dz * CHUNK_BLOCKS });
+      const permutation = block.permutation;
+      block.setType(MARKER);
+      block.setPermutation(permutation);
+      chunks++;
     }
   }
   console.log(`autobench pregen done: ${chunks} chunks`);
