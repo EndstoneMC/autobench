@@ -13,7 +13,7 @@ from scipy import stats
 
 from autobench.model import EXPERIMENTS, SCENARIOS, Experiment, Gate, Scenario
 from autobench.resolve import sha256
-from autobench.status import Status
+from autobench.status import SERVER_FAULTS, Status
 
 LEVEL = 0.95
 
@@ -134,7 +134,7 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
         registered(SCENARIOS, session[0]["scenario"])
         scenario = Scenario.load(SCENARIOS / f"{session[0]['scenario']['name']}.toml")
         statuses = {name: Counter(run["status"] for run in session if run["arm"]["name"] == name) for name in names}
-        faults[scenario.name] = {name: statuses[name][Status.FAILED] + statuses[name][Status.CRASHED] for name in names}
+        faults[scenario.name] = {name: sum(statuses[name][s] for s in SERVER_FAULTS) for name in names}
         summaries.append(
             {
                 "scenario": scenario.name,

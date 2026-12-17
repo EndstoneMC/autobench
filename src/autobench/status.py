@@ -18,3 +18,7 @@ PRECEDENCE = (Status.CRASHED, Status.FAILED, Status.INVALID)
 
 def judge(faults: Faults) -> Status:
     return next((status for status in PRECEDENCE if faults.get(status)), Status.PASSED)
+
+
+# Faults of the code under test; an invalid run is reported but says nothing about the code.
+SERVER_FAULTS = frozenset({Status.FAILED, Status.CRASHED})

@@ -14,12 +14,10 @@ from autobench.plan import spreads, summary
 from autobench.resolve import lock, read_lock, write_lock
 from autobench.runner import RESULTS, WORK, Session
 from autobench.servers import download_name
-from autobench.status import Status
+from autobench.status import SERVER_FAULTS, Status
 from autobench.world import build, pregen_world
 
 LOCK_FILE = Path("autobench.lock")
-# Faults of the code under test; an invalid run is reported but says nothing about the code.
-RED = {Status.FAILED, Status.CRASHED}
 HARNESS_ERROR = 2
 
 
@@ -98,5 +96,5 @@ def command() -> None:
     for scenario in scenarios:
         world = pregenerated if scenario.pregen else None
         statuses += Session(experiment, scenario, machine, servers, packages, parameters, world).run()
-    if red := sum(statuses[status] for status in RED):
+    if red := sum(statuses[status] for status in SERVER_FAULTS):
         raise SystemExit(f"{red} runs failed or crashed")

@@ -39,7 +39,7 @@ from autobench.model import (
 from autobench.resolve import Package, checkout, entry, runtime, sha256, tree_digest
 from autobench.sampler import MS_PER_S, Sample, Sampler, named
 from autobench.servers import CACHE, PACK, READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
-from autobench.status import Faults, Status, judge
+from autobench.status import SERVER_FAULTS, Faults, Status, judge
 from autobench.world import World
 
 RESULTS = Path("results")
@@ -248,7 +248,8 @@ class Session:
         return record
 
     def run(self) -> Counter[Status]:
-        """Every run in a freshly drawn schedule, into a new session directory; returns their statuses' counts."""
+        """Every run in a freshly drawn schedule, into a new session directory, up to the first failed or crashed one,
+        which already fails every gate on its arm; returns their statuses' counts."""
         name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{self.experiment.name}-{self.scenario.name}"
         results = RESULTS.absolute() / name
         results.mkdir(parents=True)
@@ -259,6 +260,8 @@ class Session:
             record = self.execute(run, results / run.id, WORK.absolute() / name / run.id, header)
             print(f"{run.id}: {record['status']} {json.dumps(record['reasons'])} {json.dumps(record.get('phases'))}")
             statuses[run.arm.name][record["status"]] += 1
+            if record["status"] in SERVER_FAULTS:
+                break
         for arm, counts in statuses.items():
             print(f"{arm}: {', '.join(f'{count} {status}' for status, count in counts.items())}")
         return sum(statuses.values(), Counter())
