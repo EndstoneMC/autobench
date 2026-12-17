@@ -1,7 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# The fake_nukkit test adapter: test data, not a real server.
-schema = 1
-server = "fake_nukkit"
-
-[benchmark]
-version = "1.0.0"
