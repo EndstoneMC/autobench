@@ -111,7 +111,7 @@ def install_endstone(arm: Arm, lock: Sequence[Package], cache: Path, directory: 
     # The CLI installs BDS itself unless version.txt names the build this Endstone hosts.
     hosted = run(str(scripts / "python"), "-I", "-c", ENDSTONE_MINECRAFT_VERSION)
     (server / "version.txt").write_text(hosted, encoding="utf-8")
-    return [str(scripts / "endstone"), "--server-folder", str(server), "--no-interactive"]
+    return [str(scripts / "endstone"), "-y", "--server-folder", str(server), "--no-interactive"]
 
 
 def install_vanilla(arm: Arm, lock: Sequence[Package], cache: Path, directory: Path) -> list[str]:
