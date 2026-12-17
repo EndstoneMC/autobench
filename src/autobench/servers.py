@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Self
 
+import psutil
 import tomli_w
 
 from autobench.model import Arm, Files, Platform, Server, merge
@@ -160,9 +161,13 @@ def kill_tree(pid: int) -> None:
 
 
 class Console:
-    """A running server: its console lines, copied to `log`, and its command input; killed on exit if still running."""
+    """A server running on `cpus`: its console lines, copied to `log`, and its input; killed on exit if running."""
 
-    def __init__(self, command: Sequence[str], directory: Path, log: Path) -> None:
+    def __init__(self, command: Sequence[str], directory: Path, log: Path, cpus: Sequence[int]) -> None:
+        launcher = psutil.Process()
+        own = launcher.cpu_affinity()
+        # The server's processes inherit the CPUs its launch runs on.
+        launcher.cpu_affinity(cpus)
         self.process = subprocess.Popen(
             command,
             cwd=directory,
@@ -173,6 +178,7 @@ class Console:
             errors="replace",
             start_new_session=True,
         )
+        launcher.cpu_affinity(own)
         self.lines: queue.Queue[str | None] = queue.Queue()
         self.reader = threading.Thread(target=self.read, args=(log,))
         self.reader.start()
