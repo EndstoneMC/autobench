@@ -163,6 +163,10 @@ class Exited(Exception):
     """The server exited before the console showed what was awaited."""
 
 
+class Hung(Exception):
+    """The server neither showed what was awaited nor exited in time."""
+
+
 class Console:
     """A running server: its console lines, copied to `log`, and its input; killed on exit if running."""
 
@@ -204,7 +208,7 @@ class Console:
             try:
                 line = self.lines.get(timeout=max(deadline - time.monotonic(), 0))
             except queue.Empty:
-                raise TimeoutError(what) from None
+                raise Hung(f"hung: no {what} in {timeout} s") from None
             if line is None:
                 raise Exited(f"server exited with {self.process.wait()} before {what}")
             if match(line):
@@ -219,5 +223,11 @@ class Console:
 
     def stop(self) -> int:
         """Stop the server by its `stop` command; returns its exit code."""
-        self.send("stop")
-        return self.process.wait(STOP_TIMEOUT)
+        try:
+            self.send("stop")
+        except BrokenPipeError:
+            raise Exited(f"server exited with {self.process.wait()} before stop") from None
+        try:
+            return self.process.wait(STOP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise Hung(f"hung: no exit in {STOP_TIMEOUT} s after stop") from None

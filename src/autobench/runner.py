@@ -26,7 +26,7 @@ from autobench.metrics import Tick
 from autobench.model import Arm, Experiment, Machine, Scenario, Server, Until
 from autobench.resolve import Package, entry
 from autobench.sampler import Sample, Sampler, named
-from autobench.servers import READY_LINE, READY_TIMEOUT, Console, Exited, install, poll
+from autobench.servers import READY_LINE, READY_TIMEOUT, Console, Exited, Hung, install, poll
 from autobench.status import Faults, Status, judge
 
 RESULTS = Path("results")
@@ -159,8 +159,8 @@ class Session:
                 )
                 if code := console.stop():
                     faults[Status.CRASHED].append(f"server exited with {code} on stop")
-            except Exited as exited:
-                faults[Status.CRASHED].append(str(exited))
+            except (Exited, Hung) as fault:
+                faults[Status.CRASHED].append(str(fault))
         ticks = metrics.ticks((work / "server.log").read_text(encoding="utf-8").splitlines())
         write_csv(directory / "ticks.csv.gz", Tick._fields, ticks)
         write_csv(directory / "samples.csv.gz", Sample._fields, samples)
