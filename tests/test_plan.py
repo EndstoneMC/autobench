@@ -3,7 +3,6 @@ import math
 import pytest
 from scipy import stats
 
-from autobench.compare import LEVEL
 from autobench.model import (
     Arm,
     Experiment,
@@ -17,7 +16,7 @@ from autobench.model import (
     Scenario,
     Until,
 )
-from autobench.plan import power, repeats, session_seconds, summary, timeouts_seconds
+from autobench.plan import LEVEL, power, repeats, session_seconds, summary, timeouts_seconds
 
 SIMULATED = 200_000
 EQUIVALENT = Gate("movement", "hold.cost.process", "b", at_least=0.9, at_most=1.1)

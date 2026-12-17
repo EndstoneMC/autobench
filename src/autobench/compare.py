@@ -11,11 +11,10 @@ from typing import Any
 
 from scipy import stats
 
-from autobench.model import EXPERIMENTS, SCENARIOS, Experiment, Gate, Scenario
+from autobench.model import EXPERIMENTS, MACHINES, SCENARIOS, Experiment, Gate, Machine, Scenario
+from autobench.plan import LEVEL, repeats
 from autobench.resolve import sha256
 from autobench.status import SERVER_FAULTS, Status
-
-LEVEL = 0.95
 
 type Record = Mapping[str, Any]
 
@@ -86,12 +85,12 @@ def compare(scenario: Scenario, runs: Sequence[Record], arms: Sequence[str], bas
             yield Comparison(scenario.name, path, arm, logs)
 
 
-def check(gate: Gate, logs: Sequence[float], faults: Mapping[str, int], repeats: int) -> list[str]:
-    """Why a gate fails, if it does: a fault of either arm, fewer blocks with a ratio than planned, or its interval
-    outside its bounds."""
+def check(gate: Gate, logs: Sequence[float], faults: Mapping[str, int], planned: int) -> list[str]:
+    """Why a gate fails, if it does: a fault of either arm, fewer blocks with a ratio than its plan needs, or its
+    interval outside its bounds."""
     reasons = [f"{arm} failed or crashed in {count} runs" for arm, count in faults.items() if count]
-    if len(logs) < repeats:
-        return [*reasons, f"too few blocks: {len(logs)} of {repeats} with a ratio"]
+    if len(logs) < planned:
+        return [*reasons, f"too few blocks: {len(logs)} with a ratio, {planned} planned"]
     bounds = interval(logs)
     if gate.at_least is not None and bounds.low < gate.at_least:
         reasons.append(f"lower bound {bounds.low:.3f} under {gate.at_least}")
@@ -121,6 +120,9 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
     if len(cpus) > 1:
         raise ValueError(f"sessions on {len(cpus)} CPU models: {sorted(cpus)}")
     [cpu] = cpus
+    [machine_entry] = {run["machine"]["sha256"]: run["machine"] for session in runs for run in session}.values()
+    registered(MACHINES, machine_entry)
+    machine = Machine.load(MACHINES / f"{machine_entry['name']}.toml")
     registered(EXPERIMENTS, entry)
     experiment = Experiment.load(EXPERIMENTS / f"{entry['name']}.toml")
     names = [arm.name for arm in experiment.arms]
@@ -147,7 +149,9 @@ def report(sessions: Sequence[Path]) -> dict[str, Any]:
         sides = {name: faults.get(gate.scenario, {}).get(name, 0) for name in (gate.arm, experiment.baseline)}
         logs = found.get((gate.scenario, gate.metric, gate.arm), ())
         sd = statistics.stdev(logs) if len(logs) > 1 else None
-        gates.append(asdict(gate) | {"cpu": cpu, "sd": sd, "reasons": check(gate, logs, sides, experiment.repeats)})
+        planned = repeats(gate, machine.pilot[gate.scenario][gate.metric], len(experiment.gates))
+        reasons = check(gate, logs, sides, planned)
+        gates.append(asdict(gate) | {"cpu": cpu, "sd": sd, "planned": planned, "reasons": reasons})
     return {
         "experiment": entry | {"question": experiment.question},
         "baseline": experiment.baseline,
@@ -179,7 +183,8 @@ METHOD = """\
 - A run is `failed` or `crashed` whenever the server is at fault, even with the harness unhealthy too. Such a run
   of the arm or the baseline, the warm-up included, fails every gate on that arm. A block with an `invalid` run
   (the harness or the runner unhealthy, the server not at fault) is void and left out, which assumes the harness's
-  health is unrelated to the ratio. A gate needs a ratio from every planned block.
+  health is unrelated to the ratio. A gate needs ratios from as many blocks as its plan needs at the machine file's
+  pilot sd; the experiment runs more blocks to spare void ones.
 - Gates come only from the experiment file whose sha256 every run records, fixed before the runs. A gate passes
   when its interval lies within its bounds, each bound a one-sided test at {tail:.1%}. The experiment passes when
   every gate passes, an intersection-union test that needs no multiplicity correction.

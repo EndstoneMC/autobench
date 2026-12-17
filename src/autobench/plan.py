@@ -8,11 +8,11 @@ from typing import Any
 from scipy import stats
 
 from autobench.bot.fleet import PING_TIMEOUT
-from autobench.compare import LEVEL
 from autobench.model import Experiment, Gate, Machine, Scenario
 from autobench.runner import PORT_FREE_TIMEOUT, PROBE_TIMEOUT
 from autobench.servers import READY_TIMEOUT, STOP_TIMEOUT
 
+LEVEL = 0.95
 POWER = 0.8
 
 
