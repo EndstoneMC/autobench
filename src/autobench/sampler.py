@@ -88,6 +88,12 @@ class Sampler(threading.Thread):
         self.stopped.set()
         self.join()
 
+    def mark(self) -> Sample:
+        """Take a reading now, at a phase boundary."""
+        reading = sample(self.root, self.thread)
+        self.samples.append(reading)
+        return reading
+
     def run(self) -> None:
         while not self.stopped.is_set():
             try:

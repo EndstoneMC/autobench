@@ -7,7 +7,7 @@ import json
 import time
 import urllib.request
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -74,8 +74,10 @@ async def report(emit: Emit, bots: list[Bot], health: Health) -> None:
     emit("health", bots=len(live), **health.take())
 
 
-async def fly_all(setup: Setup, players: int, path: FlightPath | None, seconds: float) -> float:
-    """Start bots at the join rate; once each has a ready view or is lost, hold `seconds` from the time returned."""
+async def fly_all(
+    setup: Setup, players: int, path: FlightPath | None, seconds: float, mark: Callable[[], float]
+) -> tuple[float, float]:
+    """Start bots at the join rate; once each has a ready view or is lost, hold `seconds`; returns both ends' marks."""
     bots = [Bot(i, setup, Flight.seeded(path, setup.seed ^ i) if path else None) for i in range(players)]
     health = Health(setup.lags)
     async with asyncio.TaskGroup() as tasks:
@@ -87,7 +89,7 @@ async def fly_all(setup: Setup, players: int, path: FlightPath | None, seconds: 
                     await asyncio.sleep(1 / setup.join.rate)
             for bot in bots:
                 await bot.settled.wait()
-            hold = time.time()
+            hold = mark()
             await report(setup.emit, bots, health)
             setup.emit("hold", seconds=seconds)
             end = asyncio.get_running_loop().time() + seconds
@@ -95,13 +97,21 @@ async def fly_all(setup: Setup, players: int, path: FlightPath | None, seconds: 
                 if bot.live:
                     bot.deadline.reschedule(end)
         await asyncio.sleep(max(0.0, end - asyncio.get_running_loop().time()))
+        held = mark()
         stats.cancel()
     await report(setup.emit, bots, health)
-    return hold
+    return hold, held
 
 
-def fly(target: str, parameters: Mapping[str, Any], scenario: Scenario, seconds: float, events: Path) -> float:
-    """Join the parameters' players to `target` as `scenario` says; returns when every view was ready, then holds."""
+def fly(
+    target: str,
+    parameters: Mapping[str, Any],
+    scenario: Scenario,
+    seconds: float,
+    events: Path,
+    mark: Callable[[], float],
+) -> tuple[float, float]:
+    """Join the parameters' players to `target` as `scenario` says, then hold; returns the `mark`s of both ends."""
     [load] = [phase for phase in scenario.phases if phase.until is Until.VIEWS_READY]
     answer = ping(target)
     codec = importlib.import_module(f"bedrock_protocol.v{answer['protocol']}")
@@ -120,7 +130,7 @@ def fly(target: str, parameters: Mapping[str, Any], scenario: Scenario, seconds:
             emitter(out),
             [],
         )
-        return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds))
+        return asyncio.run(fly_all(setup, parameters["players"], scenario.path, seconds, mark))
 
 
 def summary(events: Path, players: int, flies: bool, limits: Limits) -> tuple[dict[str, Any], Faults]:

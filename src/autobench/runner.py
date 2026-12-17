@@ -12,7 +12,7 @@ import socket
 import statistics
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,15 +86,17 @@ def start(console: Console) -> None:
     console.wait("the first tick", lambda line: bool(metrics.ticks([line])), PROBE_TIMEOUT)
 
 
-def act(scenario: Scenario, parameters: Mapping[str, Any], events: Path) -> tuple[float, dict[Until, float]]:
-    """Join the players if the scenario has any, else hold idle; returns its start and each realised phase's end."""
-    start = time.time()
+def act(
+    scenario: Scenario, parameters: Mapping[str, Any], events: Path, mark: Callable[[], float]
+) -> tuple[float, dict[Until, float]]:
+    """Join the players if the scenario has any, else hold idle; returns the `mark` of its start and phases' ends."""
+    start = mark()
     seconds = parameters["duration"] if any(phase.until is Until.DURATION for phase in scenario.phases) else 0
     if scenario.join:
-        ready = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events)
-        return start, {Until.VIEWS_READY: ready, Until.DURATION: ready + seconds}
+        ready, end = fleet.fly(f"{LOOPBACK}:{SERVER_PORT}", parameters, scenario, seconds, events, mark)
+        return start, {Until.VIEWS_READY: ready, Until.DURATION: end}
     time.sleep(seconds)
-    return start, {Until.DURATION: start + seconds}
+    return start, {Until.DURATION: mark()}
 
 
 def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -> tuple[str, int, int]:
@@ -105,7 +107,7 @@ def window(phases: Sequence[Phase], start: float, ends: Mapping[Until, float]) -
 
 
 def summarise(ticks: Sequence[Tick], samples: Sequence[Sample], start: int, end: int) -> dict[str, Any]:
-    """Tick timing, server cost and peak memory between the first and last sample in [start, end] ms."""
+    """Tick timing, server cost and peak memory between the readings at `start` and `end` ms."""
     inside = [sample for sample in samples if start <= sample.ms <= end]
     first, last = inside[0], inside[-1]
     window = metrics.within(ticks, first.ms, last.ms)
@@ -183,8 +185,10 @@ class Session:
             try:
                 start(console)
                 root = psutil.Process(console.process.pid)
-                with Sampler(root, named(root, server.tick_thread), samples):
-                    measured, begin, end = window(self.scenario.phases, *act(self.scenario, self.parameters, events))
+                with Sampler(root, named(root, server.tick_thread), samples) as sampler:
+                    ends = act(self.scenario, self.parameters, events, lambda: sampler.mark().ms / MS_PER_S)
+                samples.sort()
+                measured, begin, end = window(self.scenario.phases, *ends)
                 console.wait(
                     f"tick at {end} ms", lambda line: any(t.ms >= end for t in metrics.ticks([line])), PROBE_TIMEOUT
                 )
